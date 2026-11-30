@@ -1,7 +1,50 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
-  <rect width="192" height="192" rx="40" fill="#090b10"/>
-  <rect x="8" y="8" width="176" height="176" rx="34" fill="none" stroke="#f59e0b" stroke-width="4" stroke-opacity="0.4"/>
-  <circle cx="96" cy="96" r="52" fill="none" stroke="#f59e0b" stroke-width="10" stroke-dasharray="22 10"/>
-  <circle cx="96" cy="96" r="32" fill="#161c28" stroke="#fbbf24" stroke-width="4"/>
-  <text x="96" y="106" font-family="Arial, sans-serif" font-weight="900" font-size="28" fill="#f59e0b" text-anchor="middle">AC</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="192" height="192">
+  <defs>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f3d48e" />
+      <stop offset="45%" stop-color="#c8963e" />
+      <stop offset="100%" stop-color="#8c4f14" />
+    </linearGradient>
+    <linearGradient id="darkShield" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e2430" />
+      <stop offset="100%" stop-color="#0f131a" />
+    </linearGradient>
+  </defs>
+  <rect width="240" height="240" rx="52" fill="#12161f" />
+  <circle cx="120" cy="120" r="102" fill="none" stroke="url(#goldGrad)" stroke-width="5" stroke-dasharray="18 10" opacity="0.85" />
+  <path
+    d="M120 34 L182 56 L182 118 C182 162 152 192 120 208 C88 192 58 162 58 118 L58 56 Z"
+    fill="url(#darkShield)"
+    stroke="url(#goldGrad)"
+    stroke-width="5"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M78 96 Q96 74 122 74 Q146 74 162 96 L170 98 L166 103 L74 103 L70 98 Z"
+    fill="url(#goldGrad)"
+  />
+  <text
+    x="120"
+    y="148"
+    font-family="Arial, sans-serif"
+    font-weight="900"
+    font-size="46"
+    fill="url(#goldGrad)"
+    text-anchor="middle"
+  >
+    AC
+  </text>
+  <rect x="64" y="156" width="112" height="20" rx="10" fill="url(#goldGrad)" />
+  <text
+    x="120"
+    y="170"
+    font-family="Arial, sans-serif"
+    font-weight="900"
+    font-size="11.5"
+    letter-spacing="1.2"
+    fill="#12161f"
+    text-anchor="middle"
+  >
+    AUTO CIOSEK
+  </text>
 </svg>

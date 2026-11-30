@@ -368,9 +368,11 @@ export default function KontoKlientaPage() {
       <header className="bg-white border-b border-[#e5dccb] sticky top-0 z-30 shadow-sm">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between gap-4">
           <Link href="/" className="flex items-center gap-3.5 group">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#e2b86b] via-[#c8963e] to-[#945118] text-white font-black flex items-center justify-center text-lg shadow-md">
-              AC
-            </div>
+            <img
+              src="/logo.svg"
+              alt="Logo Auto Ciosek"
+              className="w-12 h-12 rounded-2xl shadow-md group-hover:scale-105 transition-transform"
+            />
             <div>
               <h1 className="font-black text-[#181c24] text-base sm:text-xl tracking-tight">
                 AUTO <span className="text-[#c8963e]">CIOSEK</span> • STREFA KLIENTA

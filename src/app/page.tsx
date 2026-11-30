@@ -242,9 +242,11 @@ export default function HomePage() {
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl border-b border-[#e5dccb] shadow-[0_4px_25px_rgba(24,28,36,0.04)]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-18 sm:h-20 flex items-center justify-between gap-2">
           <a href="#" className="flex items-center gap-2.5 shrink-0 group">
-            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-[#e2b86b] via-[#c8963e] to-[#945118] flex items-center justify-center text-white font-black text-base sm:text-lg shadow-[0_8px_20px_rgba(200,150,62,0.35)] group-hover:scale-105 transition-transform">
-              AC
-            </div>
+            <img
+              src="/logo.svg"
+              alt="Logo Auto Ciosek"
+              className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl shadow-[0_6px_18px_rgba(200,150,62,0.3)] group-hover:scale-105 transition-transform"
+            />
             <div>
               <span className="text-base sm:text-xl font-black tracking-tight text-[#181c24] block leading-tight">
                 AUTO <span className="text-[#c8963e]">CIOSEK</span>
@@ -341,9 +343,11 @@ export default function HomePage() {
             {/* Drawer Header */}
             <div className="flex items-center justify-between pb-4 border-b border-[#e5dccb]">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#e2b86b] to-[#b86c1c] text-white font-black flex items-center justify-center text-sm shadow">
-                  AC
-                </div>
+                <img
+                  src="/logo.svg"
+                  alt="Logo Auto Ciosek"
+                  className="w-10 h-10 rounded-xl shadow"
+                />
                 <div>
                   <span className="font-black text-[#181c24] text-base block leading-none">
                     AUTO <span className="text-[#c8963e]">CIOSEK</span>
@@ -1206,9 +1210,11 @@ export default function HomePage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#e2b86b] to-[#b86c1c] text-white font-black flex items-center justify-center text-sm shadow">
-                AC
-              </div>
+              <img
+                src="/logo.svg"
+                alt="Logo Auto Ciosek"
+                className="w-11 h-11 rounded-xl shadow"
+              />
               <div>
                 <p className="font-black text-[#181c24] text-sm">{settings.workshopName}</p>
                 <p className="text-gray-500">

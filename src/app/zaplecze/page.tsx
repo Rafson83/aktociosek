@@ -1042,9 +1042,11 @@ export default function ZapleczeMichalaPage() {
         <div className="max-w-md w-full bg-dark-900 border border-brand-500/30 rounded-3xl p-8 shadow-2xl space-y-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 text-dark-950 font-black flex items-center justify-center text-xl shadow-lg">
-                AC
-              </div>
+              <img
+                src="/logo.svg"
+                alt="Logo Auto Ciosek"
+                className="w-12 h-12 rounded-2xl shadow-lg"
+              />
               <div>
                 <h1 className="font-black text-white text-lg">PANEL ADMINISTRACYJNY</h1>
                 <p className="text-xs text-gray-400">Auto Ciosek – Michał Ciosek</p>
@@ -1113,9 +1115,11 @@ export default function ZapleczeMichalaPage() {
       <header className="bg-dark-900 border-b border-white/10 sticky top-0 z-30 no-print">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 text-dark-950 font-black flex items-center justify-center text-lg shadow-md">
-              AC
-            </div>
+            <img
+              src="/logo.svg"
+              alt="Logo Auto Ciosek"
+              className="w-11 h-11 rounded-2xl shadow-md"
+            />
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="font-black text-white text-base sm:text-xl tracking-tight">
@@ -1247,9 +1251,11 @@ export default function ZapleczeMichalaPage() {
           <div className="space-y-6 overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-white/10">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-brand-500 text-dark-950 font-black flex items-center justify-center text-sm">
-                  AC
-                </div>
+                <img
+                  src="/logo.svg"
+                  alt="Logo Auto Ciosek"
+                  className="w-9 h-9 rounded-xl"
+                />
                 <div>
                   <span className="font-black text-white text-sm block">PANEL MICHAŁA</span>
                   <span className="text-[10px] text-gray-400 uppercase tracking-wider">

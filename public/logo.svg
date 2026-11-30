@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f3d48e" />
+      <stop offset="45%" stop-color="#c8963e" />
+      <stop offset="100%" stop-color="#8c4f14" />
+    </linearGradient>
+    <linearGradient id="darkShield" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e2430" />
+      <stop offset="100%" stop-color="#0f131a" />
+    </linearGradient>
+    <filter id="dropShadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#000000" flood-opacity="0.35" />
+    </filter>
+  </defs>
+
+  <!-- Outer Precision Gear / Wheel Rim Ring -->
+  <circle cx="120" cy="120" r="106" fill="none" stroke="url(#goldGrad)" stroke-width="6" stroke-dasharray="18 10" opacity="0.85" />
+  <circle cx="120" cy="120" r="96" fill="url(#darkShield)" stroke="url(#goldGrad)" stroke-width="4" filter="url(#dropShadow)" />
+
+  <!-- Automotive Crest Shield -->
+  <path
+    d="M120 34 L182 56 L182 118 C182 162 152 192 120 208 C88 192 58 162 58 118 L58 56 Z"
+    fill="url(#darkShield)"
+    stroke="url(#goldGrad)"
+    stroke-width="5"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M120 44 L172 63 L172 116 C172 154 146 180 120 195 C94 180 68 154 68 116 L68 63 Z"
+    fill="none"
+    stroke="#e6be74"
+    stroke-width="1.5"
+    stroke-opacity="0.45"
+  />
+
+  <!-- Dynamic Sports Car Roofline Silhouette inside Shield Top -->
+  <path
+    d="M78 96 Q96 74 122 74 Q146 74 162 96 L170 98 L166 103 L74 103 L70 98 Z"
+    fill="url(#goldGrad)"
+  />
+  <!-- Headlight accents -->
+  <path d="M77 98 L91 98 L88 101 L75 101 Z" fill="#ffffff" />
+  <path d="M163 98 L149 98 L152 101 L165 101 Z" fill="#ffffff" />
+
+  <!-- Bold Monogram AC -->
+  <text
+    x="120"
+    y="148"
+    font-family="Inter, Arial, sans-serif"
+    font-weight="900"
+    font-size="46"
+    letter-spacing="1"
+    fill="url(#goldGrad)"
+    text-anchor="middle"
+  >
+    AC
+  </text>
+
+  <!-- Ribbon Banner with AUTO CIOSEK -->
+  <rect x="64" y="156" width="112" height="20" rx="10" fill="url(#goldGrad)" />
+  <text
+    x="120"
+    y="170"
+    font-family="Inter, Arial, sans-serif"
+    font-weight="900"
+    font-size="11.5"
+    letter-spacing="1.5"
+    fill="#12161f"
+    text-anchor="middle"
+  >
+    AUTO CIOSEK
+  </text>
+</svg>
