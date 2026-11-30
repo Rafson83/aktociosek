@@ -1,0 +1,24 @@
+{
+  "name": "Auto Ciosek - Michał Ciosek | Warsztat Samochodowy",
+  "short_name": "Auto Ciosek",
+  "description": "Mechanika Pojazdowa, Wulkanizacja oraz Geometria Kół 3D - Michał Ciosek. Umów wizytę i wyceń naprawę z wirtualnym asystentem Przemkiem.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#faf8f5",
+  "theme_color": "#c8963e",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

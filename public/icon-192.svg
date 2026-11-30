@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+  <rect width="192" height="192" rx="40" fill="#090b10"/>
+  <rect x="8" y="8" width="176" height="176" rx="34" fill="none" stroke="#f59e0b" stroke-width="4" stroke-opacity="0.4"/>
+  <circle cx="96" cy="96" r="52" fill="none" stroke="#f59e0b" stroke-width="10" stroke-dasharray="22 10"/>
+  <circle cx="96" cy="96" r="32" fill="#161c28" stroke="#fbbf24" stroke-width="4"/>
+  <text x="96" y="106" font-family="Arial, sans-serif" font-weight="900" font-size="28" fill="#f59e0b" text-anchor="middle">AC</text>
+</svg>
