@@ -1,8 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  experimental: {
-    serverComponentsExternalPackages: ["node:sqlite"],
-  },
+  serverExternalPackages: ["node:sqlite"],
   webpack: (config, { isServer }) => {
     if (isServer) {
       config.externals = [...(config.externals || []), "node:sqlite"];
