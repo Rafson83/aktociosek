@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import MarcinAssistant from "@/components/MarcinAssistant";
 import PrivacyAndCookies from "@/components/PrivacyAndCookies";
+import AutoCiosekLogo from "@/components/AutoCiosekLogo";
 
 interface ServiceItem {
   id: number;
@@ -73,6 +74,10 @@ export default function HomePage() {
   const [vehicleInfo, setVehicleInfo] = useState("");
   const [bookDate, setBookDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [bookTime, setBookTime] = useState("09:00");
+  const [availableSlots, setAvailableSlots] = useState<
+    { time: string; available: boolean; reason?: string }[]
+  >([]);
+  const [slotsLoading, setSlotsLoading] = useState(false);
   const [bookNotes, setBookNotes] = useState("");
   const [rodoAccepted, setRodoAccepted] = useState(true);
   const [bookingSuccess, setBookingSuccess] = useState(false);
@@ -135,6 +140,37 @@ export default function HomePage() {
   const totalBookingDuration = selectedServices.reduce((acc, s) => acc + s.durationMinutes, 0) || 60;
   const totalBookingPriceFrom = selectedServices.reduce((acc, s) => acc + s.priceFrom, 0);
   const totalBookingPriceTo = selectedServices.reduce((acc, s) => acc + s.priceTo, 0);
+
+  // Fetch live open / unblocked booking slots from Michał's calendar whenever date or services change
+  useEffect(() => {
+    const primaryCat = selectedServices[0]?.category || "";
+    const bay =
+      primaryCat === "Geometria Kół"
+        ? 3
+        : primaryCat === "Wulkanizacja"
+        ? 2
+        : primaryCat === "Mechanika Pojazdowa"
+        ? 1
+        : 0;
+    setSlotsLoading(true);
+    fetch(`/api/schedule?date=${bookDate}&bay=${bay}&duration=${totalBookingDuration}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.slots)) {
+          setAvailableSlots(d.slots);
+          const firstOpen = d.slots.find((s: any) => s.available);
+          if (firstOpen) {
+            setBookTime((prev) =>
+              d.slots.some((s: any) => s.time === prev && s.available) ? prev : firstOpen.time
+            );
+          } else {
+            setBookTime("");
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => setSlotsLoading(false));
+  }, [bookDate, selectedServices, totalBookingDuration]);
 
   const handleBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -241,20 +277,11 @@ export default function HomePage() {
       {/* Main Navigation - Guaranteed to fit in one window without overflow */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl border-b border-[#e5dccb] shadow-[0_4px_25px_rgba(24,28,36,0.04)]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-18 sm:h-20 flex items-center justify-between gap-2">
-          <a href="#" className="flex items-center gap-2.5 shrink-0 group">
-            <img
-              src="/logo.svg"
-              alt="Logo Auto Ciosek"
-              className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl shadow-[0_6px_18px_rgba(200,150,62,0.3)] group-hover:scale-105 transition-transform"
+          <a href="#" className="flex items-center shrink-0 group py-1">
+            <AutoCiosekLogo
+              variant="light"
+              className="h-12 sm:h-14 w-auto group-hover:scale-[1.02] transition-transform"
             />
-            <div>
-              <span className="text-base sm:text-xl font-black tracking-tight text-[#181c24] block leading-tight">
-                AUTO <span className="text-[#c8963e]">CIOSEK</span>
-              </span>
-              <p className="text-[10px] uppercase tracking-wider text-gray-500 font-semibold">
-                Michał Ciosek • Serwis & 3D
-              </p>
-            </div>
           </a>
 
           {/* Desktop Links - Compact & cleanly spaced */}
@@ -342,21 +369,7 @@ export default function HomePage() {
           <div className="space-y-6 overflow-y-auto">
             {/* Drawer Header */}
             <div className="flex items-center justify-between pb-4 border-b border-[#e5dccb]">
-              <div className="flex items-center gap-2.5">
-                <img
-                  src="/logo.svg"
-                  alt="Logo Auto Ciosek"
-                  className="w-10 h-10 rounded-xl shadow"
-                />
-                <div>
-                  <span className="font-black text-[#181c24] text-base block leading-none">
-                    AUTO <span className="text-[#c8963e]">CIOSEK</span>
-                  </span>
-                  <span className="text-[10px] text-gray-500 uppercase tracking-wider font-semibold">
-                    Menu Nawigacji
-                  </span>
-                </div>
-              </div>
+              <AutoCiosekLogo variant="light" className="h-11 w-auto" />
               <button
                 onClick={() => setMobileMenuOpen(false)}
                 className="p-2 rounded-xl bg-[#faf8f5] hover:bg-[#f3efe9] text-[#181c24] border border-[#e5dccb]"
@@ -1104,23 +1117,35 @@ export default function HomePage() {
                       </div>
                       <div>
                         <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                          Okienko godzinowe *
+                          Dostępne godziny (kalendarz Michała) *
                         </label>
-                        <select
-                          value={bookTime}
-                          onChange={(e) => setBookTime(e.target.value)}
-                          className="w-full bg-[#faf8f5] border border-gray-300 focus:border-[#c8963e] rounded-xl px-4 py-3 text-sm text-[#181c24] outline-none"
-                        >
-                          <option value="08:00">08:00</option>
-                          <option value="08:30">08:30</option>
-                          <option value="09:00">09:00</option>
-                          <option value="10:00">10:00</option>
-                          <option value="11:00">11:00</option>
-                          <option value="12:00">12:00</option>
-                          <option value="13:30">13:30</option>
-                          <option value="15:00">15:00</option>
-                          <option value="16:00">16:00</option>
-                        </select>
+                        {slotsLoading ? (
+                          <div className="w-full bg-[#faf8f5] border border-gray-300 rounded-xl px-4 py-3 text-xs text-gray-500">
+                            Sprawdzam wolne okienka...
+                          </div>
+                        ) : availableSlots.filter((s) => s.available).length === 0 ? (
+                          <div className="w-full bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 text-xs text-red-700 font-semibold">
+                            Brak wolnych terminów w tym dniu – wybierz inną datę.
+                          </div>
+                        ) : (
+                          <select
+                            required
+                            value={bookTime}
+                            onChange={(e) => setBookTime(e.target.value)}
+                            className="w-full bg-[#faf8f5] border border-gray-300 focus:border-[#c8963e] rounded-xl px-4 py-3 text-sm text-[#181c24] outline-none font-bold"
+                          >
+                            {availableSlots.map((slot) => (
+                              <option
+                                key={slot.time}
+                                value={slot.time}
+                                disabled={!slot.available}
+                              >
+                                {slot.time}
+                                {!slot.available ? ` (${slot.reason || "niedostępne"})` : " – wolne"}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       </div>
                     </div>
 
@@ -1161,8 +1186,8 @@ export default function HomePage() {
 
                     <button
                       type="submit"
-                      disabled={bookingLoading}
-                      className="w-full bg-gradient-to-r from-[#c8963e] to-[#b86c1c] hover:from-[#b86c1c] hover:to-[#945118] text-white font-black py-4 rounded-2xl shadow-lg text-sm uppercase tracking-wider transition-all"
+                      disabled={bookingLoading || !bookTime}
+                      className="w-full bg-gradient-to-r from-[#c8963e] to-[#b86c1c] hover:from-[#b86c1c] hover:to-[#945118] disabled:opacity-45 text-white font-black py-4 rounded-2xl shadow-lg text-sm uppercase tracking-wider transition-all"
                     >
                       {bookingLoading
                         ? "Rezerwowanie terminu..."
@@ -1209,13 +1234,9 @@ export default function HomePage() {
       <footer className="bg-white py-12 text-xs text-gray-600 mt-auto border-t border-[#e5dccb]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
-            <div className="flex items-center gap-3">
-              <img
-                src="/logo.svg"
-                alt="Logo Auto Ciosek"
-                className="w-11 h-11 rounded-xl shadow"
-              />
-              <div>
+            <div className="flex flex-col sm:flex-row items-center gap-3.5">
+              <AutoCiosekLogo variant="light" className="h-14 w-auto" />
+              <div className="text-center sm:text-left sm:pl-3 sm:border-l sm:border-[#e5dccb]">
                 <p className="font-black text-[#181c24] text-sm">{settings.workshopName}</p>
                 <p className="text-gray-500">
                   Mechanika Pojazdowa • Wulkanizacja • Geometria Kół 3D

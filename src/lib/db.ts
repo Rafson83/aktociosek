@@ -114,7 +114,278 @@ function initSchema(db: any) {
       status TEXT NOT NULL DEFAULT 'sent',
       sentAt TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS schedule_blocks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      date TEXT NOT NULL,
+      startTime TEXT NOT NULL,
+      endTime TEXT NOT NULL,
+      bay INTEGER NOT NULL DEFAULT 0,
+      reason TEXT DEFAULT '',
+      createdAt TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS employees (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      role TEXT NOT NULL,
+      phone TEXT DEFAULT '',
+      email TEXT DEFAULT '',
+      specialty TEXT DEFAULT '',
+      assignedBay INTEGER DEFAULT 1,
+      pin TEXT DEFAULT '',
+      active INTEGER DEFAULT 1,
+      hiredAt TEXT DEFAULT '',
+      avatar TEXT DEFAULT '',
+      createdAt TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS inventory_parts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sku TEXT DEFAULT '',
+      name TEXT NOT NULL,
+      brand TEXT DEFAULT '',
+      category TEXT DEFAULT 'Inne',
+      quantity REAL DEFAULT 0,
+      unit TEXT DEFAULT 'szt.',
+      minQuantity REAL DEFAULT 2,
+      purchasePrice REAL DEFAULT 0,
+      sellPrice REAL DEFAULT 0,
+      location TEXT DEFAULT '',
+      supplier TEXT DEFAULT '',
+      invoiceNumber TEXT DEFAULT '',
+      notes TEXT DEFAULT '',
+      updatedAt TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS inventory_invoices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      invoiceNumber TEXT DEFAULT '',
+      supplier TEXT DEFAULT '',
+      invoiceDate TEXT DEFAULT '',
+      itemsCount INTEGER DEFAULT 0,
+      totalAmount REAL DEFAULT 0,
+      createdAt TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS supplier_orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      supplierKey TEXT NOT NULL,
+      supplierName TEXT NOT NULL,
+      externalOrderNumber TEXT DEFAULT '',
+      mode TEXT DEFAULT 'demo',
+      status TEXT DEFAULT 'ordered',
+      itemsJson TEXT NOT NULL,
+      totalNet REAL DEFAULT 0,
+      totalGross REAL DEFAULT 0,
+      deliveryNote TEXT DEFAULT '',
+      receivedIntoStock INTEGER DEFAULT 0,
+      createdAt TEXT NOT NULL
+    );
   `);
+
+  // Safe default schedule availability & admin profile settings
+  try {
+    const insertDefaultSetting = db.prepare(
+      "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)"
+    );
+    insertDefaultSetting.run("bookingStartTime", "08:00");
+    insertDefaultSetting.run("bookingEndTime", "17:00");
+    insertDefaultSetting.run("bookingSaturdayEndTime", "13:30");
+    insertDefaultSetting.run("bookingSlotStepMinutes", "30");
+    insertDefaultSetting.run("bookingDaysJson", "[1,2,3,4,5,6]");
+    insertDefaultSetting.run("adminTitle", "Właściciel / Główny Mechanik & Diagnosta");
+    insertDefaultSetting.run("adminEmail", "michal@autociosek.pl");
+    insertDefaultSetting.run("adminBio", "Założyciel warsztatu Auto Ciosek. Specjalizacja: kompleksowa mechanika, precyzyjna geometria 3D oraz diagnostyka podwozia.");
+    insertDefaultSetting.run("adminAvatar", "");
+
+    // Default wholesale supplier API plugin configurations
+    insertDefaultSetting.run("supplier_intercars_enabled", "1");
+    insertDefaultSetting.run("supplier_intercars_env", "sandbox");
+    insertDefaultSetting.run("supplier_intercars_clientId", "");
+    insertDefaultSetting.run("supplier_intercars_clientSecret", "");
+    insertDefaultSetting.run("supplier_intercars_customerId", "");
+
+    insertDefaultSetting.run("supplier_autopartner_enabled", "1");
+    insertDefaultSetting.run("supplier_autopartner_apiKey", "");
+    insertDefaultSetting.run("supplier_autopartner_login", "");
+    insertDefaultSetting.run("supplier_autopartner_password", "");
+    insertDefaultSetting.run("supplier_autopartner_endpoint", "https://api.autopartner.com/v1");
+
+    insertDefaultSetting.run("supplier_hart_enabled", "1");
+    insertDefaultSetting.run("supplier_hart_login", "");
+    insertDefaultSetting.run("supplier_hart_password", "");
+    insertDefaultSetting.run("supplier_hart_branchCode", "1");
+    insertDefaultSetting.run("supplier_hart_endpoint", "https://ws.hartphp.com.pl");
+
+    insertDefaultSetting.run("supplier_gordon_enabled", "0");
+    insertDefaultSetting.run("supplier_gordon_apiKey", "");
+    insertDefaultSetting.run("supplier_gordon_customerCode", "");
+    insertDefaultSetting.run("supplier_gordon_endpoint", "https://api.gordon.com.pl");
+
+    insertDefaultSetting.run("supplier_motoprofil_enabled", "0");
+    insertDefaultSetting.run("supplier_motoprofil_apiKey", "");
+    insertDefaultSetting.run("supplier_motoprofil_login", "");
+    insertDefaultSetting.run("supplier_motoprofil_endpoint", "https://api.moto-profil.pl");
+  } catch {
+    // ignore
+  }
+
+  // Seed default workshop team if employees table is empty
+  try {
+    const empCount = db.prepare("SELECT COUNT(*) as count FROM employees").get() as { count: number };
+    if (empCount.count === 0) {
+      const nowIso = new Date().toISOString();
+      const insEmp = db.prepare(`
+        INSERT INTO employees (name, role, phone, email, specialty, assignedBay, pin, active, hiredAt, createdAt)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      insEmp.run(
+        "Krzysztof Nowak",
+        "Starszy Mechanik",
+        "602 341 510",
+        "krzysztof@autociosek.pl",
+        "Rozrządy, sprzęgła, silniki i diagnostyka komputerowa",
+        1,
+        "2222",
+        1,
+        "2023-04-01",
+        nowIso
+      );
+      insEmp.run(
+        "Damian Kowalczyk",
+        "Specjalista Wulkanizacji i Geometrii 3D",
+        "609 814 220",
+        "damian@autociosek.pl",
+        "Wymiana opon RunFlat/SUV, programowanie TPMS, geometria kół 3D",
+        2,
+        "3333",
+        1,
+        "2024-09-15",
+        nowIso
+      );
+    }
+  } catch {
+    // ignore
+  }
+
+  // Seed default workshop parts inventory if empty
+  try {
+    const invCount = db.prepare("SELECT COUNT(*) as count FROM inventory_parts").get() as {
+      count: number;
+    };
+    if (invCount.count === 0) {
+      const nowIso = new Date().toISOString();
+      const insPart = db.prepare(`
+        INSERT INTO inventory_parts
+          (sku, name, brand, category, quantity, unit, minQuantity, purchasePrice, sellPrice, location, supplier, invoiceNumber, notes, updatedAt)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      insPart.run(
+        "MOT-8100-5W30-5L",
+        "Olej silnikowy Motul 8100 X-Clean+ 5W30 5L",
+        "Motul",
+        "Oleje i płyny",
+        8,
+        "op.",
+        3,
+        152,
+        215,
+        "Regał A-1",
+        "Inter Cars S.A.",
+        "FV/2026/11/4821",
+        "Norma VW 504/507, BMW LL-04",
+        nowIso
+      );
+      insPart.run(
+        "HU 7020 z",
+        "Filtr oleju Mann-Filter HU 7020 z (VAG 2.0 TDI)",
+        "Mann-Filter",
+        "Filtry",
+        6,
+        "szt.",
+        3,
+        34,
+        55,
+        "Regał A-2",
+        "Inter Cars S.A.",
+        "FV/2026/11/4821",
+        "Passat B8, Audi A4 B9, Octavia III",
+        nowIso
+      );
+      insPart.run(
+        "13.0460-7293.2",
+        "Klocki hamulcowe przód ATE (komplet)",
+        "ATE",
+        "Hamulce",
+        2,
+        "kpl.",
+        2,
+        185,
+        265,
+        "Regał B-1",
+        "Auto Partner S.A.",
+        "FV/AP/2026/9032",
+        "Z czujnikiem zużycia",
+        nowIso
+      );
+      insPart.run(
+        "DF6602",
+        "Tarcza hamulcowa przód wentylowana TRW 312mm",
+        "TRW",
+        "Hamulce",
+        4,
+        "szt.",
+        2,
+        142,
+        210,
+        "Regał B-2",
+        "Auto Partner S.A.",
+        "FV/AP/2026/9032",
+        "Sprzedawane parami (2 szt. na oś)",
+        nowIso
+      );
+      insPart.run(
+        "530 0550 32",
+        "Zestaw rozrządu INA z pompą wody 2.0 TDI CR",
+        "INA",
+        "Rozrząd",
+        1,
+        "kpl.",
+        2,
+        510,
+        690,
+        "Regał C-1",
+        "Inter Cars S.A.",
+        "FV/2026/11/4910",
+        "Niski stan — domówić kolejny komplet",
+        nowIso
+      );
+      insPart.run(
+        "TPMS-AL-01",
+        "Zawór aluminiowy do czujników TPMS (uniwersalny)",
+        "Schrader",
+        "Opony i felgi",
+        18,
+        "szt.",
+        6,
+        14,
+        28,
+        "Stanowisko #2",
+        "Hurtownia Wulkanizacyjna",
+        "FV/WUL/2026/118",
+        "Do felg aluminiowych",
+        nowIso
+      );
+
+      db.prepare(
+        `INSERT INTO inventory_invoices (invoiceNumber, supplier, invoiceDate, itemsCount, totalAmount, createdAt)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      ).run("FV/2026/11/4821", "Inter Cars S.A.", "2026-11-24", 2, 1420, nowIso);
+    }
+  } catch {
+    // ignore
+  }
 
   // Safe migrations for existing database
   const ensureColumn = (table: string, column: string, definition: string) => {
@@ -136,6 +407,7 @@ function initSchema(db: any) {
   ensureColumn("vehicles", "timingBeltMileage", "INTEGER DEFAULT 0");
   ensureColumn("vehicles", "timingIntervalKm", "INTEGER DEFAULT 100000");
   ensureColumn("vehicles", "inspectionDate", "TEXT DEFAULT ''");
+  ensureColumn("employees", "avatar", "TEXT DEFAULT ''");
 
   // Backfill sample maintenance book data if empty on existing seeded vehicles
   try {

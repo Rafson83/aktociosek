@@ -8,23 +8,48 @@ export async function POST(req: Request) {
     const db = getDb();
     const nowIso = new Date().toISOString();
 
-    // Admin Login (Michał Ciosek)
+    // Admin or Staff Login (Michał Ciosek or active Employee PIN)
     if (action === "admin_login") {
       const { pin } = body;
+      const cleanPin = String(pin || "").trim();
       const row = db.prepare("SELECT value FROM settings WHERE key = 'adminPin'").get() as
         | { value: string }
         | undefined;
       const expectedPin = row?.value || "1234";
 
-      if (String(pin).trim() === expectedPin) {
+      if (cleanPin === expectedPin) {
+        const ownerRow = db.prepare("SELECT value FROM settings WHERE key = 'ownerName'").get() as
+          | { value: string }
+          | undefined;
+        const avatarRow = db.prepare("SELECT value FROM settings WHERE key = 'adminAvatar'").get() as
+          | { value: string }
+          | undefined;
         return NextResponse.json({
           success: true,
           role: "admin",
-          ownerName: "Michał Ciosek",
+          ownerName: ownerRow?.value || "Michał Ciosek",
+          userRoleTitle: "Administrator / Właściciel",
+          avatar: avatarRow?.value || "",
         });
       }
+
+      // Check active employee PINs
+      const emp = db
+        .prepare("SELECT * FROM employees WHERE pin = ? AND active = 1")
+        .get(cleanPin) as any;
+      if (emp) {
+        return NextResponse.json({
+          success: true,
+          role: "employee",
+          ownerName: emp.name,
+          userRoleTitle: emp.role,
+          employeeId: emp.id,
+          avatar: emp.avatar || "",
+        });
+      }
+
       return NextResponse.json(
-        { error: "Nieprawidłowy kod PIN / hasło administratora (domyślnie: 1234)" },
+        { error: "Nieprawidłowy kod PIN (domyślny PIN administratora: 1234)" },
         { status: 401 }
       );
     }

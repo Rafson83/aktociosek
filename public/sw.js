@@ -1,9 +1,11 @@
-const CACHE_NAME = 'auto-ciosek-pwa-v1';
+const CACHE_NAME = 'auto-ciosek-pwa-v2';
 const ASSETS_TO_CACHE = [
   '/',
   '/manifest.json',
-  '/icon-192.svg',
-  '/icon-512.svg'
+  '/logo-autociosek.png',
+  '/logo-icon.png',
+  '/icon-192.png',
+  '/icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {

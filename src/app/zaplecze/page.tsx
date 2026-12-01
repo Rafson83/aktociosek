@@ -2,6 +2,11 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import AutoCiosekLogo from "@/components/AutoCiosekLogo";
+import TechChatAssistant from "@/components/TechChatAssistant";
+import InvoiceScannerModal, { INVENTORY_CATEGORIES } from "@/components/InvoiceScannerModal";
+import SupplierPartsBrowser from "@/components/SupplierPartsBrowser";
+import { SUPPLIER_PLUGINS, type SupplierKey } from "@/lib/suppliers";
 import {
   Calendar,
   Clock,
@@ -36,6 +41,23 @@ import {
   Cog,
   Bell,
   Menu,
+  Terminal,
+  Unlock,
+  UserPlus,
+  UserCheck,
+  ShieldCheck,
+  Briefcase,
+  Eye,
+  EyeOff,
+  ClipboardList,
+  BadgeCheck,
+  Camera,
+  Package,
+  AlertTriangle,
+  Minus,
+  Truck,
+  Plug,
+  ExternalLink,
 } from "lucide-react";
 
 interface ServiceItem {
@@ -141,6 +163,60 @@ interface MailLog {
   sentAt: string;
 }
 
+interface Employee {
+  id: number;
+  name: string;
+  role: string;
+  phone: string;
+  email: string;
+  specialty: string;
+  assignedBay: number;
+  pin: string;
+  active: number;
+  hiredAt: string;
+  avatar?: string;
+  createdAt: string;
+}
+
+interface InventoryPart {
+  id: number;
+  sku: string;
+  name: string;
+  brand: string;
+  category: string;
+  quantity: number;
+  unit: string;
+  minQuantity: number;
+  purchasePrice: number;
+  sellPrice: number;
+  location: string;
+  supplier: string;
+  invoiceNumber: string;
+  notes: string;
+  updatedAt: string;
+}
+
+interface InventoryInvoice {
+  id: number;
+  invoiceNumber: string;
+  supplier: string;
+  invoiceDate: string;
+  itemsCount: number;
+  totalAmount: number;
+  createdAt: string;
+}
+
+type AdminCategory =
+  | "kalendarz"
+  | "naprawy"
+  | "magazyn"
+  | "asystent"
+  | "klienci"
+  | "cennik"
+  | "pracownicy"
+  | "profil_admina"
+  | "ustawienia";
+
 const BAYS = [
   { id: 1, name: "Stanowisko 1: Mechanika Pojazdowa", short: "Mechanika #1" },
   { id: 2, name: "Stanowisko 2: Wulkanizacja & Opony", short: "Wulkanizacja #2" },
@@ -238,16 +314,66 @@ function addMinutesToTime(startTime: string, durationMinutes: number): string {
   return `${String(endH).padStart(2, "0")}:${String(endM).padStart(2, "0")}`;
 }
 
+function getInitials(name: string): string {
+  return (name || "AC")
+    .split(" ")
+    .filter(Boolean)
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+}
+
+function compressAvatarImage(file: File, size = 256): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Nie udało się odczytać pliku"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Nieprawidłowy plik graficzny"));
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(String(reader.result || ""));
+          return;
+        }
+        // Center-crop square from the uploaded photo
+        const minSide = Math.min(img.width, img.height);
+        const sx = Math.floor((img.width - minSide) / 2);
+        const sy = Math.floor((img.height - minSide) / 2);
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        resolve(canvas.toDataURL("image/jpeg", 0.85));
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function ZapleczeMichalaPage() {
   // ---------------- ADMIN LOGIN GATE STATE ----------------
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(false);
+  const [currentUser, setCurrentUser] = useState<{
+    role: "admin" | "employee";
+    ownerName: string;
+    userRoleTitle: string;
+    employeeId?: number;
+    avatar?: string;
+  }>({
+    role: "admin",
+    ownerName: "Michał Ciosek",
+    userRoleTitle: "Administrator / Właściciel",
+    avatar: "",
+  });
   const [adminPinInput, setAdminPinInput] = useState("");
   const [adminLoginError, setAdminLoginError] = useState<string | null>(null);
   const [adminAuthLoading, setAdminAuthLoading] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<
-    "terminarz" | "klienci" | "mailing" | "cennik" | "ustawienia"
-  >("terminarz");
+  const [activeTab, setActiveTab] = useState<AdminCategory>("kalendarz");
+  const [clientsSubTab, setClientsSubTab] = useState<"kartoteka" | "mailing">("kartoteka");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Shared state loaded from SQLite API
@@ -257,8 +383,91 @@ export default function ZapleczeMichalaPage() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [repairs, setRepairs] = useState<RepairRecord[]>([]);
   const [mailLogs, setMailLogs] = useState<MailLog[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [toast, setToast] = useState<string | null>(null);
+
+  // ---------------- REPAIRS REGISTER STATE ----------------
+  const [repairsSearch, setRepairsSearch] = useState("");
+
+  // ---------------- INVENTORY (MAGAZYN CZĘŚCI) STATE ----------------
+  const [inventorySubTab, setInventorySubTab] = useState<"stany" | "hurtownie">("stany");
+  const [supplierBrowserInitialQuery, setSupplierBrowserInitialQuery] = useState("");
+  const [testingSupplierKey, setTestingSupplierKey] = useState<string | null>(null);
+  const [supplierTestResults, setSupplierTestResults] = useState<
+    Record<string, { ok: boolean; message: string }>
+  >({});
+  const [inventoryParts, setInventoryParts] = useState<InventoryPart[]>([]);
+  const [inventoryInvoices, setInventoryInvoices] = useState<InventoryInvoice[]>([]);
+  const [inventorySearch, setInventorySearch] = useState("");
+  const [inventoryCategoryFilter, setInventoryCategoryFilter] = useState<string>("all");
+  const [showPartModal, setShowPartModal] = useState(false);
+  const [editingPartId, setEditingPartId] = useState<number | null>(null);
+  const [showInvoiceScannerModal, setShowInvoiceScannerModal] = useState(false);
+  const [partForm, setPartForm] = useState({
+    sku: "",
+    name: "",
+    brand: "",
+    category: "Filtry",
+    quantity: 1,
+    unit: "szt.",
+    minQuantity: 2,
+    purchasePrice: 0,
+    sellPrice: 0,
+    location: "",
+    supplier: "",
+    invoiceNumber: "",
+    notes: "",
+  });
+
+  // ---------------- EMPLOYEES STATE ----------------
+  const [showEmployeeModal, setShowEmployeeModal] = useState(false);
+  const [editingEmployeeId, setEditingEmployeeId] = useState<number | null>(null);
+  const [visiblePinIds, setVisiblePinIds] = useState<number[]>([]);
+  const [employeeForm, setEmployeeForm] = useState({
+    name: "",
+    role: "Mechanik samochodowy",
+    phone: "",
+    email: "",
+    specialty: "",
+    assignedBay: 1,
+    pin: "",
+    active: true,
+    hiredAt: new Date().toISOString().split("T")[0],
+    avatar: "",
+  });
+
+  // ---------------- ADMIN PROFILE PIN STATE ----------------
+  const [newAdminPin, setNewAdminPin] = useState("");
+  const [confirmAdminPin, setConfirmAdminPin] = useState("");
+
+  // ---------------- SCHEDULE BLOCKS, AVAILABILITY & TECH CHAT STATE ----------------
+  const [scheduleBlocks, setScheduleBlocks] = useState<
+    { id: number; date: string; startTime: string; endTime: string; bay: number; reason: string }[]
+  >([]);
+  const [scheduleConfig, setScheduleConfig] = useState<{
+    bookingStartTime: string;
+    bookingEndTime: string;
+    bookingSaturdayEndTime: string;
+    bookingSlotStepMinutes: number;
+    bookingDays: number[];
+  }>({
+    bookingStartTime: "08:00",
+    bookingEndTime: "17:00",
+    bookingSaturdayEndTime: "13:30",
+    bookingSlotStepMinutes: 30,
+    bookingDays: [1, 2, 3, 4, 5, 6],
+  });
+  const [showBlockModal, setShowBlockModal] = useState(false);
+  const [blockForm, setBlockForm] = useState({
+    date: new Date().toISOString().split("T")[0],
+    startTime: "12:00",
+    endTime: "14:00",
+    bay: 0,
+    reason: "Przerwa techniczna / brak wolnych stanowisk",
+  });
+  const [showAvailabilityModal, setShowAvailabilityModal] = useState(false);
+  const [techChatOpen, setTechChatOpen] = useState(false);
 
   // ---------------- TAB 1: TERMINARZ STATE ----------------
   const [selectedDate, setSelectedDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
@@ -390,8 +599,19 @@ export default function ZapleczeMichalaPage() {
 
   useEffect(() => {
     const savedAdmin = localStorage.getItem("autociosek_admin_session");
+    if (!savedAdmin) return;
     if (savedAdmin === "authenticated") {
       setIsAdminLoggedIn(true);
+    } else {
+      try {
+        const parsed = JSON.parse(savedAdmin);
+        if (parsed && parsed.ownerName) {
+          setCurrentUser(parsed);
+          setIsAdminLoggedIn(true);
+        }
+      } catch {
+        // ignore invalid json
+      }
     }
   }, []);
 
@@ -409,9 +629,17 @@ export default function ZapleczeMichalaPage() {
       if (!res.ok) {
         setAdminLoginError(data.error || "Nieprawidłowy kod PIN");
       } else {
+        const sessionUser = {
+          role: (data.role === "employee" ? "employee" : "admin") as "admin" | "employee",
+          ownerName: data.ownerName || "Michał Ciosek",
+          userRoleTitle: data.userRoleTitle || "Administrator / Właściciel",
+          employeeId: data.employeeId,
+          avatar: data.avatar || "",
+        };
+        setCurrentUser(sessionUser);
         setIsAdminLoggedIn(true);
-        localStorage.setItem("autociosek_admin_session", "authenticated");
-        showNotification("Zalogowano do Panelu Administracyjnego Michała Cioska");
+        localStorage.setItem("autociosek_admin_session", JSON.stringify(sessionUser));
+        showNotification(`Zalogowano jako ${sessionUser.ownerName} (${sessionUser.userRoleTitle})`);
       }
     } catch {
       setAdminLoginError("Błąd połączenia z serwerem");
@@ -428,20 +656,28 @@ export default function ZapleczeMichalaPage() {
 
   const loadAllData = async () => {
     try {
-      const [srvRes, apptRes, cliRes, setRes, mailRes] = await Promise.all([
-        fetch("/api/services"),
-        fetch("/api/appointments"),
-        fetch("/api/clients"),
-        fetch("/api/settings"),
-        fetch("/api/mailing"),
-      ]);
-      const [srvData, apptData, cliData, setData, mailData] = await Promise.all([
-        srvRes.json(),
-        apptRes.json(),
-        cliRes.json(),
-        setRes.json(),
-        mailRes.json(),
-      ]);
+      const [srvRes, apptRes, cliRes, setRes, mailRes, schedRes, empRes, invRes] =
+        await Promise.all([
+          fetch("/api/services"),
+          fetch("/api/appointments"),
+          fetch("/api/clients"),
+          fetch("/api/settings"),
+          fetch("/api/mailing"),
+          fetch("/api/schedule"),
+          fetch("/api/employees"),
+          fetch("/api/inventory"),
+        ]);
+      const [srvData, apptData, cliData, setData, mailData, schedData, empData, invData] =
+        await Promise.all([
+          srvRes.json(),
+          apptRes.json(),
+          cliRes.json(),
+          setRes.json(),
+          mailRes.json(),
+          schedRes.json(),
+          empRes.json(),
+          invRes.json(),
+        ]);
 
       if (srvData.services) setServices(srvData.services);
       if (apptData.appointments) setAppointments(apptData.appointments);
@@ -455,8 +691,359 @@ export default function ZapleczeMichalaPage() {
       if (cliData.repairs) setRepairs(cliData.repairs);
       if (setData.settings) setSettings(setData.settings);
       if (mailData.logs) setMailLogs(mailData.logs);
+      if (schedData.blocks) setScheduleBlocks(schedData.blocks);
+      if (schedData.config) setScheduleConfig(schedData.config);
+      if (empData.employees) setEmployees(empData.employees);
+      if (invData.parts) setInventoryParts(invData.parts);
+      if (invData.invoices) setInventoryInvoices(invData.invoices);
     } catch (e) {
       console.error(e);
+    }
+  };
+
+  // ============================================================================
+  // INVENTORY (MAGAZYN CZĘŚCI) HANDLERS
+  // ============================================================================
+  const openNewPartModal = () => {
+    setEditingPartId(null);
+    setPartForm({
+      sku: "",
+      name: "",
+      brand: "",
+      category: "Filtry",
+      quantity: 1,
+      unit: "szt.",
+      minQuantity: 2,
+      purchasePrice: 0,
+      sellPrice: 0,
+      location: "",
+      supplier: "",
+      invoiceNumber: "",
+      notes: "",
+    });
+    setShowPartModal(true);
+  };
+
+  const openEditPartModal = (part: InventoryPart) => {
+    setEditingPartId(part.id);
+    setPartForm({
+      sku: part.sku || "",
+      name: part.name || "",
+      brand: part.brand || "",
+      category: part.category || "Inne",
+      quantity: Number(part.quantity) || 0,
+      unit: part.unit || "szt.",
+      minQuantity: Number(part.minQuantity) || 2,
+      purchasePrice: Number(part.purchasePrice) || 0,
+      sellPrice: Number(part.sellPrice) || 0,
+      location: part.location || "",
+      supplier: part.supplier || "",
+      invoiceNumber: part.invoiceNumber || "",
+      notes: part.notes || "",
+    });
+    setShowPartModal(true);
+  };
+
+  const handleSavePart = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const method = editingPartId ? "PUT" : "POST";
+    const res = await fetch("/api/inventory", {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: editingPartId,
+        ...partForm,
+      }),
+    });
+    if (res.ok) {
+      setShowPartModal(false);
+      await loadAllData();
+      showNotification(
+        editingPartId
+          ? "Zaktualizowano kartę części w magazynie"
+          : "Dodano nową część do magazynu warsztatu"
+      );
+    }
+  };
+
+  const handleDeletePart = async (id: number) => {
+    const res = await fetch(`/api/inventory?id=${id}`, { method: "DELETE" });
+    if (res.ok) {
+      await loadAllData();
+      showNotification("Usunięto część z magazynu");
+    }
+  };
+
+  const handleAdjustPartQuantity = async (id: number, delta: number) => {
+    const res = await fetch("/api/inventory", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "adjust_quantity", id, delta }),
+    });
+    if (res.ok) {
+      await loadAllData();
+    }
+  };
+
+  const handleTestSupplierConnection = async (supplierKey: SupplierKey) => {
+    setTestingSupplierKey(supplierKey);
+    try {
+      const res = await fetch("/api/suppliers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "test_connection",
+          supplierKey,
+          settingsOverride: settings,
+        }),
+      });
+      const data = await res.json();
+      setSupplierTestResults((prev) => ({
+        ...prev,
+        [supplierKey]: {
+          ok: Boolean(data.success),
+          message: data.message || (data.success ? "Połączono!" : "Błąd połączenia."),
+        },
+      }));
+    } catch {
+      setSupplierTestResults((prev) => ({
+        ...prev,
+        [supplierKey]: {
+          ok: false,
+          message: "Błąd komunikacji z serwerem aplikacji.",
+        },
+      }));
+    } finally {
+      setTestingSupplierKey(null);
+    }
+  };
+
+  // ============================================================================
+  // EMPLOYEES & ADMIN PROFILE HANDLERS
+  // ============================================================================
+  const openNewEmployeeModal = () => {
+    setEditingEmployeeId(null);
+    setEmployeeForm({
+      name: "",
+      role: "Mechanik samochodowy",
+      phone: "",
+      email: "",
+      specialty: "Mechanika ogólna, zawieszenia, diagnostyka",
+      assignedBay: 1,
+      pin: String(Math.floor(1000 + Math.random() * 9000)),
+      active: true,
+      hiredAt: new Date().toISOString().split("T")[0],
+      avatar: "",
+    });
+    setShowEmployeeModal(true);
+  };
+
+  const openEditEmployeeModal = (emp: Employee) => {
+    setEditingEmployeeId(emp.id);
+    setEmployeeForm({
+      name: emp.name || "",
+      role: emp.role || "Mechanik samochodowy",
+      phone: emp.phone || "",
+      email: emp.email || "",
+      specialty: emp.specialty || "",
+      assignedBay: emp.assignedBay || 1,
+      pin: emp.pin || "",
+      active: emp.active === 1,
+      hiredAt: emp.hiredAt || new Date().toISOString().split("T")[0],
+      avatar: emp.avatar || "",
+    });
+    setShowEmployeeModal(true);
+  };
+
+  const handleEmployeeAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressAvatarImage(file, 256);
+      setEmployeeForm((prev) => ({ ...prev, avatar: dataUrl }));
+      showNotification("Wczytano zdjęcie awatara pracownika — kliknij Zapisz");
+    } catch {
+      showNotification("Nie udało się przetworzyć pliku graficznego");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  const handleQuickEmployeeAvatarUpload = async (
+    emp: Employee,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressAvatarImage(file, 256);
+      const res = await fetch("/api/employees", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...emp,
+          active: emp.active === 1,
+          avatar: dataUrl,
+        }),
+      });
+      if (res.ok) {
+        await loadAllData();
+        showNotification(`Zaktualizowano awatar pracownika: ${emp.name}`);
+      }
+    } catch {
+      showNotification("Nie udało się wgrać awatara pracownika");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  const handleAdminAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressAvatarImage(file, 256);
+      const nextSettings = { ...settings, adminAvatar: dataUrl };
+      setSettings(nextSettings);
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: nextSettings }),
+      });
+      if (res.ok) {
+        showNotification("Zapisano nowe zdjęcie awatara właściciela");
+      }
+    } catch {
+      showNotification("Nie udało się wgrać zdjęcia awatara");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  const handleRemoveAdminAvatar = async () => {
+    const nextSettings = { ...settings, adminAvatar: "" };
+    setSettings(nextSettings);
+    const res = await fetch("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ settings: nextSettings }),
+    });
+    if (res.ok) {
+      showNotification("Usunięto zdjęcie awatara właściciela");
+    }
+  };
+
+  const handleSaveEmployee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const method = editingEmployeeId ? "PUT" : "POST";
+    const res = await fetch("/api/employees", {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: editingEmployeeId,
+        ...employeeForm,
+      }),
+    });
+    if (res.ok) {
+      setShowEmployeeModal(false);
+      await loadAllData();
+      showNotification(
+        editingEmployeeId
+          ? "Zaktualizowano dane pracownika w zespole"
+          : "Dodano nowego pracownika do zespołu Auto Ciosek"
+      );
+    }
+  };
+
+  const handleDeleteEmployee = async (id: number) => {
+    const res = await fetch(`/api/employees?id=${id}`, { method: "DELETE" });
+    if (res.ok) {
+      await loadAllData();
+      showNotification("Usunięto pracownika z listy zespołu");
+    }
+  };
+
+  const handleToggleEmployeeActive = async (emp: Employee) => {
+    const res = await fetch("/api/employees", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...emp,
+        active: emp.active !== 1,
+      }),
+    });
+    if (res.ok) {
+      await loadAllData();
+      showNotification(
+        emp.active === 1
+          ? `Dezaktywowano dostęp dla: ${emp.name}`
+          : `Aktywowano dostęp dla: ${emp.name}`
+      );
+    }
+  };
+
+  const handleUpdateAdminPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newAdminPin.trim() || newAdminPin.trim().length < 4) {
+      showNotification("Kod PIN powinien mieć minimum 4 znaki");
+      return;
+    }
+    if (newAdminPin !== confirmAdminPin) {
+      showNotification("Wpisane kody PIN nie są identyczne!");
+      return;
+    }
+    const nextSettings = { ...settings, adminPin: newAdminPin.trim() };
+    const res = await fetch("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ settings: nextSettings }),
+    });
+    if (res.ok) {
+      setSettings(nextSettings);
+      setNewAdminPin("");
+      setConfirmAdminPin("");
+      showNotification("Zmieniono kod PIN administratora Michała Cioska");
+    }
+  };
+
+  const handleCreateScheduleBlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch("/api/schedule", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "create_block",
+        ...blockForm,
+      }),
+    });
+    if (res.ok) {
+      setShowBlockModal(false);
+      await loadAllData();
+      showNotification("Zablokowano wybrany przedział godzin w kalendarzu");
+    }
+  };
+
+  const handleDeleteScheduleBlock = async (id: number) => {
+    const res = await fetch(`/api/schedule?id=${id}`, { method: "DELETE" });
+    if (res.ok) {
+      await loadAllData();
+      showNotification("Odblokowano godziny w kalendarzu");
+    }
+  };
+
+  const handleSaveScheduleConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch("/api/schedule", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "update_config",
+        ...scheduleConfig,
+      }),
+    });
+    if (res.ok) {
+      setShowAvailabilityModal(false);
+      await loadAllData();
+      showNotification("Zapisano godziny umawiania wizyt w kalendarzu klientów");
     }
   };
 
@@ -763,8 +1350,11 @@ export default function ZapleczeMichalaPage() {
   };
 
   const openNewRepairModal = (preselectedVehicleId?: number) => {
-    const vId = preselectedVehicleId || activeClientVehicles[0]?.id || 0;
-    const veh = activeClientVehicles.find((v) => v.id === vId);
+    const vId = preselectedVehicleId || activeClientVehicles[0]?.id || vehicles[0]?.id || 0;
+    const veh = vehicles.find((v) => v.id === vId);
+    if (veh?.clientId) {
+      setSelectedClientId(veh.clientId);
+    }
     setEditingRepairId(null);
     setRepairForm({
       vehicleId: vId,
@@ -783,6 +1373,9 @@ export default function ZapleczeMichalaPage() {
   };
 
   const openEditRepairModal = (rep: RepairRecord) => {
+    if (rep.clientId) {
+      setSelectedClientId(rep.clientId);
+    }
     setEditingRepairId(rep.id);
     setRepairForm({
       vehicleId: rep.vehicleId,
@@ -799,21 +1392,27 @@ export default function ZapleczeMichalaPage() {
 
   const handleSaveRepair = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedClientId) return;
+    const veh = vehicles.find((v) => v.id === repairForm.vehicleId);
+    const resolvedClientId = veh?.clientId || selectedClientId;
+    if (!resolvedClientId) return;
     const method = editingRepairId ? "PUT" : "POST";
     const res = await fetch("/api/repairs", {
       method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         id: editingRepairId,
-        clientId: selectedClientId,
+        clientId: resolvedClientId,
         ...repairForm,
       }),
     });
     if (res.ok) {
       setShowRepairModal(false);
       await loadAllData();
-      showNotification(editingRepairId ? "Zaktualizowano kosztorys naprawy" : "Zapisano nową naprawę i kosztorys w historii pojazdu");
+      showNotification(
+        editingRepairId
+          ? "Zaktualizowano kosztorys naprawy"
+          : "Zapisano nową naprawę i kosztorys w historii pojazdu"
+      );
     }
   };
 
@@ -1033,6 +1632,160 @@ export default function ZapleczeMichalaPage() {
   const totalDayRevenue = bayWorkload.reduce((acc, b) => acc + b.revenue, 0);
   const totalDayMinutes = bayWorkload.reduce((acc, b) => acc + b.totalMinutes, 0);
 
+  const dueRemindersCount = enrichedVehiclesForMailing.filter(
+    (v) => v.isOilDue || v.isTimingDue
+  ).length;
+
+  const lowStockPartsCount = inventoryParts.filter(
+    (p) => Number(p.quantity) <= Number(p.minQuantity)
+  ).length;
+
+  const inventoryPurchaseValue = inventoryParts.reduce(
+    (acc, p) => acc + (Number(p.quantity) || 0) * (Number(p.purchasePrice) || 0),
+    0
+  );
+
+  const inventorySellValue = inventoryParts.reduce(
+    (acc, p) => acc + (Number(p.quantity) || 0) * (Number(p.sellPrice) || 0),
+    0
+  );
+
+  const filteredInventoryParts = inventoryParts.filter((p) => {
+    if (inventoryCategoryFilter === "low_stock" && Number(p.quantity) > Number(p.minQuantity)) {
+      return false;
+    }
+    if (
+      inventoryCategoryFilter !== "all" &&
+      inventoryCategoryFilter !== "low_stock" &&
+      p.category !== inventoryCategoryFilter
+    ) {
+      return false;
+    }
+    const q = inventorySearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      p.name.toLowerCase().includes(q) ||
+      (p.sku || "").toLowerCase().includes(q) ||
+      (p.brand || "").toLowerCase().includes(q) ||
+      (p.supplier || "").toLowerCase().includes(q) ||
+      (p.location || "").toLowerCase().includes(q) ||
+      (p.invoiceNumber || "").toLowerCase().includes(q)
+    );
+  });
+
+  const filteredGlobalRepairs = repairs.filter((rep) => {
+    const q = repairsSearch.trim().toLowerCase();
+    if (!q) return true;
+    const cli = clients.find((c) => c.id === rep.clientId);
+    const veh = vehicles.find((v) => v.id === rep.vehicleId);
+    return (
+      rep.title.toLowerCase().includes(q) ||
+      (rep.diagnosis || "").toLowerCase().includes(q) ||
+      (cli?.name || "").toLowerCase().includes(q) ||
+      (veh?.make || "").toLowerCase().includes(q) ||
+      (veh?.model || "").toLowerCase().includes(q) ||
+      (veh?.plate || "").toLowerCase().includes(q) ||
+      (veh?.vin || "").toLowerCase().includes(q)
+    );
+  });
+
+  const sidebarSections: {
+    group: string;
+    items: {
+      id: AdminCategory;
+      label: string;
+      subtitle: string;
+      icon: React.ComponentType<{ className?: string }>;
+      badge?: number | string;
+    }[];
+  }[] = [
+    {
+      group: "Praca warsztatu",
+      items: [
+        {
+          id: "kalendarz",
+          label: "Kalendarz",
+          subtitle: "Terminarz, stanowiska i blokady",
+          icon: Calendar,
+          badge: dayAppointments.length,
+        },
+        {
+          id: "naprawy",
+          label: "Naprawy",
+          subtitle: "Karty napraw i kosztorysy",
+          icon: ClipboardList,
+          badge: repairs.length,
+        },
+        {
+          id: "magazyn",
+          label: "Magazyn części",
+          subtitle: "Stany, faktury 📸 i hurtownie B2B",
+          icon: Package,
+          badge: inventoryParts.length,
+        },
+        {
+          id: "asystent",
+          label: "Asystent warsztatowy",
+          subtitle: "Tech Chat, głos i skaner licznika",
+          icon: Terminal,
+          badge: "AI 📸",
+        },
+      ],
+    },
+    {
+      group: "Klienci i oferta",
+      items: [
+        {
+          id: "klienci",
+          label: "Klienci",
+          subtitle: "Kartoteka, pojazdy i mailing",
+          icon: Users,
+          badge: clients.length,
+        },
+        {
+          id: "cennik",
+          label: "Cennik usług",
+          subtitle: "Ceny i czasy robocizny",
+          icon: Wrench,
+          badge: services.length,
+        },
+      ],
+    },
+    {
+      group: "Zespół i administracja",
+      items: [
+        {
+          id: "pracownicy",
+          label: "Dodawanie pracowników",
+          subtitle: "Zespół, stanowiska i kody PIN",
+          icon: UserPlus,
+          badge: employees.length,
+        },
+        {
+          id: "profil_admina",
+          label: "Profil admina",
+          subtitle: "Konto właściciela i PIN",
+          icon: ShieldCheck,
+        },
+        {
+          id: "ustawienia",
+          label: "Ustawienia",
+          subtitle: "Warsztat, godziny i Przemek AI",
+          icon: Settings,
+        },
+      ],
+    },
+  ];
+
+  const activeCategoryMeta =
+    sidebarSections.flatMap((s) => s.items).find((i) => i.id === activeTab) ||
+    sidebarSections[0].items[0];
+
+  const activeUserAvatar =
+    currentUser.role === "admin"
+      ? settings.adminAvatar || currentUser.avatar || ""
+      : employees.find((e) => e.id === currentUser.employeeId)?.avatar || currentUser.avatar || "";
+
   // ============================================================================
   // ADMIN LOGIN GATE UI
   // ============================================================================
@@ -1040,23 +1793,19 @@ export default function ZapleczeMichalaPage() {
     return (
       <div className="min-h-screen bg-dark-950 text-gray-100 flex flex-col justify-center items-center p-4">
         <div className="max-w-md w-full bg-dark-900 border border-brand-500/30 rounded-3xl p-8 shadow-2xl space-y-6">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <img
-                src="/logo.svg"
-                alt="Logo Auto Ciosek"
-                className="w-12 h-12 rounded-2xl shadow-lg"
-              />
+          <div className="flex items-center justify-between gap-3">
+            <div className="space-y-2">
+              <AutoCiosekLogo variant="dark" className="h-14 w-auto" />
               <div>
-                <h1 className="font-black text-white text-lg">PANEL ADMINISTRACYJNY</h1>
-                <p className="text-xs text-gray-400">Auto Ciosek – Michał Ciosek</p>
+                <h1 className="font-black text-white text-base">PANEL ZAPLECZA WARSZTATU</h1>
+                <p className="text-xs text-gray-400">Michał Ciosek • Logowanie właściciela i zespołu</p>
               </div>
             </div>
-            <Lock className="w-6 h-6 text-brand-400" />
+            <Lock className="w-6 h-6 text-brand-400 shrink-0" />
           </div>
 
           <p className="text-xs text-gray-300 leading-relaxed">
-            Zaloguj się kodem PIN administratora, aby uzyskać dostęp do terminarza przepływu pracy, kartoteki klientów, edytora cennika oraz systemu mailingu przypomnień.
+            Zaloguj się kodem PIN administratora lub indywidualnym PIN-em pracownika, aby zarządzać kalendarzem, kartami napraw, klientami i Asystentem warsztatowym.
           </p>
 
           {adminLoginError && (
@@ -1068,12 +1817,12 @@ export default function ZapleczeMichalaPage() {
           <form onSubmit={handleAdminLogin} className="space-y-4">
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1.5">
-                Kod PIN / Hasło Michała *
+                Kod PIN administratora lub pracownika *
               </label>
               <input
                 type="password"
                 required
-                placeholder="Wpisz PIN (domyślnie: 1234)"
+                placeholder="Wpisz PIN (domyślnie admin: 1234)"
                 value={adminPinInput}
                 onChange={(e) => setAdminPinInput(e.target.value)}
                 className="w-full bg-dark-950 border border-white/15 focus:border-brand-500 rounded-xl px-4 py-3 text-sm text-white outline-none text-center tracking-widest font-black"
@@ -1085,12 +1834,14 @@ export default function ZapleczeMichalaPage() {
               disabled={adminAuthLoading}
               className="w-full bg-brand-500 hover:bg-brand-400 text-dark-950 font-black py-3.5 rounded-2xl text-sm shadow-lg transition-all"
             >
-              {adminAuthLoading ? "Weryfikacja..." : "Zaloguj do Zaplecza Michała"}
+              {adminAuthLoading ? "Weryfikacja..." : "Zaloguj do Zaplecza"}
             </button>
           </form>
 
           <div className="pt-4 border-t border-white/10 flex items-center justify-between text-xs text-gray-400">
-            <span>Domyślny PIN: <strong className="text-brand-400">1234</strong></span>
+            <span>
+              PIN admina: <strong className="text-brand-400">1234</strong>
+            </span>
             <Link href="/" className="text-brand-400 hover:underline flex items-center gap-1">
               <ArrowLeft className="w-3.5 h-3.5" />
               Powrót na stronę główną
@@ -1105,37 +1856,51 @@ export default function ZapleczeMichalaPage() {
     <div className="min-h-screen bg-dark-950 text-gray-100 flex flex-col">
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 bg-emerald-500 text-dark-950 font-bold text-xs sm:text-sm px-5 py-3.5 rounded-2xl shadow-2xl flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-4">
+        <div className="fixed bottom-5 left-5 z-50 bg-emerald-500 text-dark-950 font-bold text-xs sm:text-sm px-5 py-3.5 rounded-2xl shadow-2xl flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-4">
           <CheckCircle2 className="w-5 h-5 shrink-0" />
           <span>{toast}</span>
         </div>
       )}
 
-      {/* Top Admin Header */}
-      <header className="bg-dark-900 border-b border-white/10 sticky top-0 z-30 no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between gap-4">
+      {/* Compact Top Admin Header */}
+      <header className="bg-dark-900/95 backdrop-blur-md border-b border-white/10 sticky top-0 z-30 no-print">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-18 py-3 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <img
-              src="/logo.svg"
-              alt="Logo Auto Ciosek"
-              className="w-11 h-11 rounded-2xl shadow-md"
-            />
-            <div>
+            <AutoCiosekLogo variant="dark" className="h-10 sm:h-11 w-auto" />
+            <div className="hidden sm:block pl-3 border-l border-white/10">
               <div className="flex items-center gap-2">
-                <h1 className="font-black text-white text-base sm:text-xl tracking-tight">
-                  PANEL ADMINISTRACYJNY <span className="text-brand-400">AUTO CIOSEK</span>
+                <h1 className="font-black text-white text-sm lg:text-base tracking-tight">
+                  ZAPLECZE WARSZTATU
                 </h1>
-                <span className="hidden sm:inline-block bg-brand-500/20 text-brand-400 border border-brand-500/30 text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full">
-                  Michał Ciosek
+                <span className="bg-brand-500/20 text-brand-400 border border-brand-500/30 text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full">
+                  {activeCategoryMeta.label}
                 </span>
               </div>
-              <p className="text-xs text-gray-400">
-                Terminarz • Klienci & Książki Serwisowe (VIN, Olej, Rozrząd) • Mailing Przypomnień • Cennik
+              <p className="text-[11px] text-gray-400">
+                {currentUser.ownerName} • {currentUser.userRoleTitle}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => setActiveTab("profil_admina")}
+              className="hidden xl:flex items-center gap-2 bg-dark-800 hover:bg-dark-700 border border-white/10 rounded-xl px-3 py-2 text-xs transition-all"
+              title="Przejdź do profilu admina"
+            >
+              {activeUserAvatar ? (
+                <img
+                  src={activeUserAvatar}
+                  alt={currentUser.ownerName}
+                  className="w-6 h-6 rounded-lg object-cover border border-brand-500/40 shrink-0"
+                />
+              ) : (
+                <span className="w-6 h-6 rounded-lg bg-brand-500 text-dark-950 font-black flex items-center justify-center text-[11px] shrink-0">
+                  {getInitials(currentUser.ownerName)}
+                </span>
+              )}
+              <span className="font-bold text-white">{currentUser.ownerName}</span>
+            </button>
             <Link
               href="/konto"
               className="hidden md:flex bg-dark-800 hover:bg-dark-700 border border-white/15 text-gray-200 text-xs font-semibold px-3.5 py-2.5 rounded-xl items-center gap-1.5 transition-all"
@@ -1145,7 +1910,7 @@ export default function ZapleczeMichalaPage() {
             </Link>
             <Link
               href="/"
-              className="hidden sm:flex bg-dark-800 hover:bg-dark-700 border border-white/15 text-gray-200 text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl items-center gap-2 transition-all"
+              className="hidden sm:flex bg-dark-800 hover:bg-dark-700 border border-white/15 text-gray-200 text-xs font-semibold px-3.5 py-2.5 rounded-xl items-center gap-1.5 transition-all"
             >
               <ArrowLeft className="w-4 h-4 text-brand-400" />
               <span>Strona główna</span>
@@ -1169,67 +1934,6 @@ export default function ZapleczeMichalaPage() {
             </button>
           </div>
         </div>
-
-        {/* Desktop Navigation Tabs - Fits on one page without horizontal scrolling */}
-        <div className="hidden lg:grid max-w-7xl mx-auto px-4 sm:px-6 grid-cols-5 border-t border-white/5 gap-2 py-2.5">
-          {[
-            {
-              id: "terminarz",
-              label: "Terminarz & Przepływ",
-              icon: Calendar,
-              badge: dayAppointments.length,
-            },
-            {
-              id: "klienci",
-              label: "Klienci & Samochody",
-              icon: Users,
-              badge: clients.length,
-            },
-            {
-              id: "mailing",
-              label: "Mailing & Przypomnienia",
-              icon: Mail,
-              badge: enrichedVehiclesForMailing.filter((v) => v.isOilDue || v.isTimingDue).length,
-            },
-            {
-              id: "cennik",
-              label: "Cennik & Czasy Usług",
-              icon: Wrench,
-              badge: services.length,
-            },
-            {
-              id: "ustawienia",
-              label: "Ustawienia & Przemek",
-              icon: Settings,
-            },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
-                className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs xl:text-sm font-bold transition-all ${
-                  active
-                    ? "bg-brand-500 text-dark-950 shadow-[0_0_20px_rgba(245,158,11,0.3)]"
-                    : "bg-dark-800/80 text-gray-300 hover:bg-dark-800 hover:text-white border border-white/5"
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{tab.label}</span>
-                {typeof tab.badge === "number" && (
-                  <span
-                    className={`text-[11px] px-2 py-0.5 rounded-full font-extrabold shrink-0 ${
-                      active ? "bg-dark-950 text-brand-400" : "bg-dark-950 text-gray-400"
-                    }`}
-                  >
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
       </header>
 
       {/* Mobile Slide-Over Drawer Menu from the Right Side for Admin Panel */}
@@ -1244,22 +1948,28 @@ export default function ZapleczeMichalaPage() {
         />
 
         <aside
-          className={`absolute top-0 right-0 h-full w-[85vw] max-w-sm bg-dark-900 border-l border-white/15 shadow-2xl flex flex-col justify-between p-6 transform transition-transform duration-300 ease-out ${
+          className={`absolute top-0 right-0 h-full w-[86vw] max-w-sm bg-dark-900 border-l border-white/15 shadow-2xl flex flex-col justify-between p-5 transform transition-transform duration-300 ease-out ${
             mobileMenuOpen ? "translate-x-0" : "translate-x-full"
           }`}
         >
-          <div className="space-y-6 overflow-y-auto">
+          <div className="space-y-5 overflow-y-auto pr-1">
             <div className="flex items-center justify-between pb-4 border-b border-white/10">
               <div className="flex items-center gap-2.5">
-                <img
-                  src="/logo.svg"
-                  alt="Logo Auto Ciosek"
-                  className="w-9 h-9 rounded-xl"
-                />
+                {activeUserAvatar ? (
+                  <img
+                    src={activeUserAvatar}
+                    alt={currentUser.ownerName}
+                    className="w-10 h-10 rounded-2xl object-cover border-2 border-brand-500/50 shrink-0"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 text-dark-950 font-black flex items-center justify-center text-xs shrink-0">
+                    {getInitials(currentUser.ownerName)}
+                  </div>
+                )}
                 <div>
-                  <span className="font-black text-white text-sm block">PANEL MICHAŁA</span>
-                  <span className="text-[10px] text-gray-400 uppercase tracking-wider">
-                    Menu Administracyjne
+                  <span className="font-black text-white text-sm block">{currentUser.ownerName}</span>
+                  <span className="text-[10px] text-brand-400 uppercase tracking-wider font-bold">
+                    {currentUser.userRoleTitle}
                   </span>
                 </div>
               </div>
@@ -1271,74 +1981,59 @@ export default function ZapleczeMichalaPage() {
               </button>
             </div>
 
-            <nav className="space-y-2">
-              {[
-                {
-                  id: "terminarz",
-                  label: "Terminarz & Przepływ Pracy",
-                  icon: Calendar,
-                  badge: dayAppointments.length,
-                },
-                {
-                  id: "klienci",
-                  label: "Klienci, Auta (VIN/Olej) & Kosztorysy",
-                  icon: Users,
-                  badge: clients.length,
-                },
-                {
-                  id: "mailing",
-                  label: "Mailing & Przypomnienia",
-                  icon: Mail,
-                  badge: enrichedVehiclesForMailing.filter((v) => v.isOilDue || v.isTimingDue)
-                    .length,
-                },
-                {
-                  id: "cennik",
-                  label: "Edytor Cennika i Czasów Usług",
-                  icon: Wrench,
-                  badge: services.length,
-                },
-                {
-                  id: "ustawienia",
-                  label: "Ustawienia & Asystent Przemek",
-                  icon: Settings,
-                },
-              ].map((tab) => {
-                const Icon = tab.icon;
-                const active = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    onClick={() => {
-                      setActiveTab(tab.id as any);
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`w-full flex items-center justify-between px-4 py-3.5 rounded-2xl text-xs font-bold transition-all ${
-                      active
-                        ? "bg-brand-500 text-dark-950 shadow-lg"
-                        : "bg-dark-800 text-gray-200 hover:bg-dark-700 border border-white/5"
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span>{tab.label}</span>
-                    </span>
-                    {typeof tab.badge === "number" && (
-                      <span
-                        className={`text-[11px] px-2 py-0.5 rounded-full font-extrabold ${
-                          active ? "bg-dark-950 text-brand-400" : "bg-dark-950 text-gray-400"
+            <nav className="space-y-5">
+              {sidebarSections.map((section) => (
+                <div key={section.group} className="space-y-1.5">
+                  <div className="text-[10px] font-black uppercase tracking-widest text-gray-500 px-2">
+                    {section.group}
+                  </div>
+                  {section.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        onClick={() => {
+                          setActiveTab(item.id);
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-left transition-all ${
+                          active
+                            ? "bg-brand-500 text-dark-950 shadow-lg"
+                            : "bg-dark-800/80 text-gray-200 hover:bg-dark-700 border border-white/5"
                         }`}
                       >
-                        {tab.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="min-w-0">
+                            <span className="block text-xs font-extrabold truncate">{item.label}</span>
+                            <span
+                              className={`block text-[10px] truncate ${
+                                active ? "text-dark-950/80 font-semibold" : "text-gray-400"
+                              }`}
+                            >
+                              {item.subtitle}
+                            </span>
+                          </span>
+                        </span>
+                        {item.badge !== undefined && (
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold shrink-0 ${
+                              active ? "bg-dark-950 text-brand-400" : "bg-dark-950 text-gray-300"
+                            }`}
+                          >
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
             </nav>
           </div>
 
-          <div className="pt-4 border-t border-white/10 space-y-2.5">
+          <div className="pt-4 border-t border-white/10 space-y-2">
             <Link
               href="/konto"
               onClick={() => setMobileMenuOpen(false)}
@@ -1369,12 +2064,109 @@ export default function ZapleczeMichalaPage() {
         </aside>
       </div>
 
-      {/* MAIN CONTENT CONTAINER */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 no-print">
-        {/* ===================================================================== */}
-        {/* TAB 1: TERMINARZ & PRZEPŁYWY PRACY (WORKFLOW PLANNER)                 */}
-        {/* ===================================================================== */}
-        {activeTab === "terminarz" && (
+      {/* MAIN 2-COLUMN WORKSPACE: COLUMN 1 = CATEGORIZED SIDEBAR, COLUMN 2 = DETAILS */}
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 no-print">
+        <div className="grid lg:grid-cols-12 gap-6 items-start">
+          {/* COLUMN 1: LEFT NAVIGATION SIDEBAR */}
+          <aside className="hidden lg:flex lg:col-span-3 flex-col gap-5 sticky top-24 bg-dark-900 border border-white/10 rounded-3xl p-4 shadow-2xl">
+            <div className="px-2 pb-3 border-b border-white/10 flex items-center gap-3">
+              {activeUserAvatar ? (
+                <img
+                  src={activeUserAvatar}
+                  alt={currentUser.ownerName}
+                  className="w-11 h-11 rounded-2xl object-cover border-2 border-brand-500/50 shadow-lg shrink-0"
+                />
+              ) : (
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 text-dark-950 font-black flex items-center justify-center text-sm shadow-lg shrink-0">
+                  {getInitials(currentUser.ownerName)}
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="font-black text-white text-sm truncate">{currentUser.ownerName}</div>
+                <div className="text-[11px] text-brand-400 font-semibold truncate">
+                  {currentUser.userRoleTitle}
+                </div>
+              </div>
+            </div>
+
+            <nav className="space-y-5">
+              {sidebarSections.map((section) => (
+                <div key={section.group} className="space-y-1.5">
+                  <div className="px-2.5 text-[10px] font-black uppercase tracking-widest text-gray-500">
+                    {section.group}
+                  </div>
+                  {section.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        onClick={() => setActiveTab(item.id)}
+                        className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl text-left transition-all ${
+                          active
+                            ? "bg-brand-500 text-dark-950 shadow-[0_0_20px_rgba(245,158,11,0.28)]"
+                            : "bg-dark-950/60 hover:bg-dark-800 text-gray-200 border border-white/5 hover:border-white/15"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                              active ? "bg-dark-950/15 text-dark-950" : "bg-dark-900 text-brand-400"
+                            }`}
+                          >
+                            <Icon className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="block text-xs font-extrabold truncate">
+                              {item.label}
+                            </span>
+                            <span
+                              className={`block text-[10px] truncate ${
+                                active ? "text-dark-950/80 font-semibold" : "text-gray-400"
+                              }`}
+                            >
+                              {item.subtitle}
+                            </span>
+                          </div>
+                        </div>
+                        {item.badge !== undefined && (
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold shrink-0 ${
+                              active ? "bg-dark-950 text-brand-400" : "bg-dark-900 text-gray-300"
+                            }`}
+                          >
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </nav>
+
+            <div className="pt-3 border-t border-white/10 grid grid-cols-2 gap-2 text-center">
+              <div className="bg-dark-950 rounded-2xl p-2.5 border border-white/5">
+                <span className="block text-[10px] text-gray-400">Dziś wizyt</span>
+                <strong className="text-sm font-black text-brand-400">
+                  {dayAppointments.length}
+                </strong>
+              </div>
+              <div className="bg-dark-950 rounded-2xl p-2.5 border border-white/5">
+                <span className="block text-[10px] text-gray-400">Przypomnień</span>
+                <strong className="text-sm font-black text-amber-400">
+                  {dueRemindersCount}
+                </strong>
+              </div>
+            </div>
+          </aside>
+
+          {/* COLUMN 2: CATEGORY DETAILS WORKSPACE */}
+          <section className="lg:col-span-9 min-w-0 space-y-6">
+            {/* ===================================================================== */}
+            {/* CATEGORY 1: KALENDARZ (TERMINARZ & PRZEPŁYW PRACY)                    */}
+            {/* ===================================================================== */}
+            {activeTab === "kalendarz" && (
           <div className="space-y-6">
             <div className="bg-dark-900 border border-white/10 rounded-3xl p-5 sm:p-6 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
               <div className="flex flex-wrap items-center gap-3">
@@ -1434,8 +2226,107 @@ export default function ZapleczeMichalaPage() {
               </div>
             </div>
 
-            <div className="grid lg:grid-cols-3 gap-6">
-              {bayWorkload.map((bay) => (
+            {/* Schedule Availability & Hour Blocking Bar + Tech Chat Quick Trigger */}
+            <div className="bg-dark-900 border border-brand-500/25 rounded-3xl p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <span className="inline-flex items-center gap-1.5 bg-brand-500/15 text-brand-300 border border-brand-500/30 px-3 py-1.5 rounded-xl font-bold">
+                  <Clock className="w-3.5 h-3.5 text-brand-400" />
+                  <span>
+                    Okna umawiania online: Pn–Pt{" "}
+                    <strong className="text-white">
+                      {scheduleConfig.bookingStartTime}–{scheduleConfig.bookingEndTime}
+                    </strong>{" "}
+                    • Sob{" "}
+                    <strong className="text-white">
+                      {scheduleConfig.bookingStartTime}–{scheduleConfig.bookingSaturdayEndTime}
+                    </strong>{" "}
+                    (co {scheduleConfig.bookingSlotStepMinutes} min)
+                  </span>
+                </span>
+                {scheduleBlocks.filter((b) => b.date === selectedDate).length > 0 && (
+                  <span className="inline-flex items-center gap-1.5 bg-red-500/15 text-red-300 border border-red-500/30 px-3 py-1.5 rounded-xl font-bold">
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>
+                      Aktywne blokady w tym dniu:{" "}
+                      {scheduleBlocks.filter((b) => b.date === selectedDate).length}
+                    </span>
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  onClick={() => setShowAvailabilityModal(true)}
+                  className="bg-dark-800 hover:bg-dark-700 border border-white/15 text-gray-200 font-bold text-xs px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 transition-all"
+                >
+                  <Clock className="w-4 h-4 text-brand-400" />
+                  <span>Wyznacz godziny umawiania</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setBlockForm({
+                      date: selectedDate,
+                      startTime: "12:00",
+                      endTime: "14:00",
+                      bay: 0,
+                      reason: "Przerwa techniczna / brak wolnych stanowisk",
+                    });
+                    setShowBlockModal(true);
+                  }}
+                  className="bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-300 font-bold text-xs px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 transition-all"
+                >
+                  <Lock className="w-4 h-4" />
+                  <span>Zablokuj godziny</span>
+                </button>
+                <button
+                  onClick={() => setActiveTab("asystent")}
+                  className="bg-gradient-to-r from-brand-500/20 to-emerald-500/20 hover:from-brand-500/30 hover:to-emerald-500/30 border border-brand-500/40 text-brand-300 font-extrabold text-xs px-4 py-2.5 rounded-xl flex items-center gap-2 transition-all"
+                >
+                  <Terminal className="w-4 h-4 text-brand-400" />
+                  <span>Asystent warsztatowy (Głos + Licznik 📸)</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Whole-Workshop Blocks Banner for Selected Date */}
+            {scheduleBlocks.filter((b) => b.date === selectedDate && Number(b.bay) === 0).length >
+              0 && (
+              <div className="bg-red-500/10 border border-red-500/35 rounded-2xl p-4 space-y-2">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-red-300 flex items-center gap-1.5">
+                  <Lock className="w-4 h-4" />
+                  <span>Blokady całego warsztatu w dniu {selectedDate}:</span>
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {scheduleBlocks
+                    .filter((b) => b.date === selectedDate && Number(b.bay) === 0)
+                    .map((blk) => (
+                      <div
+                        key={blk.id}
+                        className="bg-dark-950/90 border border-red-500/40 rounded-xl px-3.5 py-2 flex items-center gap-3 text-xs"
+                      >
+                        <span className="font-black text-red-300">
+                          {blk.startTime} – {blk.endTime}
+                        </span>
+                        <span className="text-gray-300">{blk.reason}</span>
+                        <button
+                          onClick={() => handleDeleteScheduleBlock(blk.id)}
+                          className="text-emerald-400 hover:text-emerald-300 font-bold flex items-center gap-1 ml-1"
+                        >
+                          <Unlock className="w-3.5 h-3.5" />
+                          <span>Odblokuj</span>
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-5">
+              {bayWorkload.map((bay) => {
+                const bayBlocks = scheduleBlocks.filter(
+                  (b) => b.date === selectedDate && Number(b.bay) === bay.id
+                );
+                return (
                 <div
                   key={bay.id}
                   className="bg-dark-900 border border-white/10 rounded-3xl overflow-hidden flex flex-col"
@@ -1443,13 +2334,31 @@ export default function ZapleczeMichalaPage() {
                   <div className="p-5 bg-dark-800/80 border-b border-white/10">
                     <div className="flex items-center justify-between gap-2 mb-2">
                       <h3 className="font-bold text-white text-sm sm:text-base">{bay.name}</h3>
-                      <button
-                        onClick={() => openNewApptModal("10:00", bay.id)}
-                        className="text-xs font-bold bg-brand-500/20 hover:bg-brand-500 text-brand-300 hover:text-dark-950 border border-brand-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-all"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Dodaj okienko</span>
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => {
+                            setBlockForm({
+                              date: selectedDate,
+                              startTime: "12:00",
+                              endTime: "13:00",
+                              bay: bay.id,
+                              reason: "Blokada stanowiska",
+                            });
+                            setShowBlockModal(true);
+                          }}
+                          className="p-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/30 text-red-300 border border-red-500/30"
+                          title="Zablokuj godziny na tym stanowisku"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => openNewApptModal("10:00", bay.id)}
+                          className="text-xs font-bold bg-brand-500/20 hover:bg-brand-500 text-brand-300 hover:text-dark-950 border border-brand-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-all"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Dodaj okienko</span>
+                        </button>
+                      </div>
                     </div>
 
                     <div className="flex items-center justify-between text-xs text-gray-400 mb-1.5">
@@ -1476,7 +2385,34 @@ export default function ZapleczeMichalaPage() {
                   </div>
 
                   <div className="p-4 space-y-3 flex-1">
-                    {bay.appointments.length === 0 ? (
+                    {/* Bay-Specific Time Blocks */}
+                    {bayBlocks.map((blk) => (
+                      <div
+                        key={`blk-${blk.id}`}
+                        className="bg-red-500/10 border border-red-500/40 rounded-2xl p-3.5 flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="bg-red-500 text-white font-black text-[11px] px-2 py-0.5 rounded-lg">
+                              🔒 {blk.startTime} – {blk.endTime}
+                            </span>
+                            <span className="text-[10px] font-bold uppercase text-red-300">
+                              Zablokowane
+                            </span>
+                          </div>
+                          <p className="text-xs text-gray-300 mt-1">{blk.reason}</p>
+                        </div>
+                        <button
+                          onClick={() => handleDeleteScheduleBlock(blk.id)}
+                          className="text-[11px] font-bold bg-dark-900 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-2.5 py-1.5 rounded-xl flex items-center gap-1 shrink-0"
+                        >
+                          <Unlock className="w-3 h-3" />
+                          <span>Odblokuj</span>
+                        </button>
+                      </div>
+                    ))}
+
+                    {bay.appointments.length === 0 && bayBlocks.length === 0 ? (
                       <div className="text-center py-12 px-4 border border-dashed border-white/10 rounded-2xl">
                         <Clock className="w-8 h-8 text-gray-600 mx-auto mb-2" />
                         <p className="text-xs text-gray-400">
@@ -1596,18 +2532,728 @@ export default function ZapleczeMichalaPage() {
                     )}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
 
         {/* ===================================================================== */}
-        {/* TAB 2: KLIENCI, SAMOCHODY (VIN/OLEJ/ROZRZĄD) I HISTORIA NAPRAW        */}
+        {/* CATEGORY 2: NAPRAWY (REJESTR KART NAPRAW I KOSZTORYSÓW)               */}
+        {/* ===================================================================== */}
+        {activeTab === "naprawy" && (
+          <div className="space-y-6">
+            <div className="bg-dark-900 border border-white/10 rounded-3xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-brand-400">
+                  Centralny Rejestr Zleceń i Kosztorysów
+                </span>
+                <h2 className="text-2xl font-black text-white mt-0.5">
+                  Naprawy i Karty Serwisowe
+                </h2>
+                <p className="text-xs sm:text-sm text-gray-400 mt-1">
+                  Przegląd wszystkich wykonanych i bieżących napraw, części zamiennych oraz robocizny z możliwością szybkiej edycji lub wydruku PDF dla klienta.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <button
+                  onClick={() => setActiveTab("asystent")}
+                  className="bg-dark-800 hover:bg-dark-700 border border-brand-500/30 text-brand-300 font-bold text-xs px-4 py-3 rounded-2xl flex items-center gap-2 transition-all"
+                >
+                  <Terminal className="w-4 h-4 text-brand-400" />
+                  <span>Edytuj kartę głosowo</span>
+                </button>
+                <button
+                  onClick={() => openNewRepairModal(vehicles[0]?.id)}
+                  className="bg-brand-500 hover:bg-brand-400 text-dark-950 font-black text-xs sm:text-sm px-5 py-3 rounded-2xl flex items-center gap-2 shadow-lg transition-all"
+                >
+                  <Plus className="w-4 h-4 stroke-[2.5]" />
+                  <span>Nowa karta naprawy</span>
+                </button>
+              </div>
+            </div>
+
+            {/* KPI Summary Row */}
+            <div className="grid sm:grid-cols-3 gap-4">
+              <div className="bg-dark-900 border border-white/10 rounded-2xl p-5">
+                <span className="text-xs text-gray-400 block">Wszystkie karty napraw</span>
+                <strong className="text-2xl font-black text-white mt-1 block">
+                  {repairs.length} zleceń
+                </strong>
+              </div>
+              <div className="bg-dark-900 border border-white/10 rounded-2xl p-5">
+                <span className="text-xs text-gray-400 block">Suma części vs robocizny</span>
+                <div className="flex items-baseline gap-2 mt-1">
+                  <strong className="text-lg font-black text-blue-300">
+                    {repairs.reduce((acc, r) => acc + (Number(r.partsTotal) || 0), 0).toLocaleString("pl-PL")} zł
+                  </strong>
+                  <span className="text-xs text-gray-500">/</span>
+                  <strong className="text-lg font-black text-brand-400">
+                    {repairs.reduce((acc, r) => acc + (Number(r.laborTotal) || 0), 0).toLocaleString("pl-PL")} zł
+                  </strong>
+                </div>
+              </div>
+              <div className="bg-dark-900 border border-emerald-500/25 rounded-2xl p-5">
+                <span className="text-xs text-gray-400 block">Łączna wartość kosztorysów</span>
+                <strong className="text-2xl font-black text-emerald-400 mt-1 block">
+                  {repairs.reduce((acc, r) => acc + (Number(r.totalCost) || 0), 0).toLocaleString("pl-PL")} zł
+                </strong>
+              </div>
+            </div>
+
+            {/* Search Filter */}
+            <div className="relative">
+              <Search className="w-4 h-4 text-gray-500 absolute left-4 top-3.5" />
+              <input
+                type="text"
+                value={repairsSearch}
+                onChange={(e) => setRepairsSearch(e.target.value)}
+                placeholder="Szukaj naprawy po kliencie, marce, numerze rejestracyjnym, VIN lub tytule usterki..."
+                className="w-full bg-dark-900 border border-white/15 focus:border-brand-500 rounded-2xl pl-11 pr-4 py-3 text-xs sm:text-sm text-white outline-none"
+              />
+            </div>
+
+            {/* Repairs List */}
+            {filteredGlobalRepairs.length === 0 ? (
+              <div className="bg-dark-900 border border-dashed border-white/15 rounded-3xl p-12 text-center">
+                <ClipboardList className="w-10 h-10 text-gray-600 mx-auto mb-3" />
+                <p className="text-sm text-gray-400">
+                  Nie znaleziono kart napraw pasujących do wyszukiwania.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {filteredGlobalRepairs.map((rep) => {
+                  const veh = vehicles.find((v) => v.id === rep.vehicleId);
+                  const cli = clients.find((c) => c.id === rep.clientId);
+                  return (
+                    <div
+                      key={rep.id}
+                      className="bg-dark-900 border border-white/10 hover:border-brand-500/30 rounded-3xl p-5 sm:p-6 space-y-4 shadow-xl transition-all"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-white/10">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                            <span className="text-xs font-bold bg-brand-500/20 text-brand-300 border border-brand-500/30 px-2.5 py-0.5 rounded-lg">
+                              📅 {rep.date}
+                            </span>
+                            {cli && (
+                              <button
+                                onClick={() => {
+                                  setSelectedClientId(cli.id);
+                                  setClientsSubTab("kartoteka");
+                                  setActiveTab("klienci");
+                                }}
+                                className="text-xs font-bold bg-dark-800 hover:bg-brand-500/20 text-gray-200 hover:text-brand-300 px-2.5 py-0.5 rounded-lg border border-white/10 transition-colors"
+                              >
+                                👤 {cli.name}
+                              </button>
+                            )}
+                            {veh && (
+                              <span className="text-xs font-bold bg-dark-950 text-white px-2.5 py-0.5 rounded-lg border border-white/10">
+                                🚗 {veh.make} {veh.model} ({veh.plate})
+                              </span>
+                            )}
+                            <span className="text-xs text-gray-400">
+                              Licznik:{" "}
+                              <strong className="text-gray-200">
+                                {rep.mileage.toLocaleString("pl-PL")} km
+                              </strong>
+                            </span>
+                          </div>
+                          <h3 className="text-lg font-black text-white">{rep.title}</h3>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => setPrintableRepair(rep)}
+                            className="text-xs bg-dark-800 hover:bg-dark-700 border border-white/15 text-gray-200 font-bold px-3 py-2 rounded-xl flex items-center gap-1.5"
+                          >
+                            <Printer className="w-3.5 h-3.5 text-brand-400" />
+                            <span>Karta PDF</span>
+                          </button>
+                          <button
+                            onClick={() => openEditRepairModal(rep)}
+                            className="p-2 rounded-xl bg-dark-800 hover:bg-brand-500 text-gray-300 hover:text-dark-950 transition-colors"
+                            title="Edytuj kartę naprawy"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteRepair(rep.id)}
+                            className="p-2 rounded-xl bg-dark-800 hover:bg-red-500/20 text-gray-400 hover:text-red-400 transition-colors"
+                            title="Usuń kartę naprawy"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {rep.diagnosis && (
+                        <div className="text-xs sm:text-sm text-gray-300 bg-dark-950/70 p-3.5 rounded-2xl border border-white/5">
+                          <strong className="text-brand-400 block text-[11px] uppercase tracking-wider mb-0.5">
+                            Diagnoza i zakres:
+                          </strong>
+                          {rep.diagnosis}
+                        </div>
+                      )}
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                          <thead>
+                            <tr className="border-b border-white/10 text-[11px] uppercase text-gray-400">
+                              <th className="py-2 pr-3">Typ</th>
+                              <th className="py-2 px-3">Pozycja kosztorysu</th>
+                              <th className="py-2 px-3 text-right">Ilość</th>
+                              <th className="py-2 px-3 text-right">Cena jedn.</th>
+                              <th className="py-2 pl-3 text-right">Wartość</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/5">
+                            {rep.items.map((item, idx) => (
+                              <tr key={idx} className="text-gray-200">
+                                <td className="py-2 pr-3">
+                                  <span
+                                    className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${
+                                      item.type === "part"
+                                        ? "bg-blue-500/20 text-blue-300"
+                                        : "bg-brand-500/20 text-brand-300"
+                                    }`}
+                                  >
+                                    {item.type === "part" ? "Część" : "Robocizna"}
+                                  </span>
+                                </td>
+                                <td className="py-2 px-3 font-medium text-white">{item.name}</td>
+                                <td className="py-2 px-3 text-right">{item.qty} szt.</td>
+                                <td className="py-2 px-3 text-right">{item.unitPrice} zł</td>
+                                <td className="py-2 pl-3 text-right font-bold text-white">
+                                  {(item.qty * item.unitPrice).toFixed(2)} zł
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="pt-3 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="text-xs text-gray-400">
+                          {rep.recommendations && (
+                            <span>
+                              💡 <strong className="text-gray-200">Zalecenia:</strong>{" "}
+                              {rep.recommendations}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-5 shrink-0 bg-dark-950 px-4 py-2.5 rounded-2xl border border-white/10">
+                          <div className="text-xs">
+                            <span className="text-gray-400 block">Części:</span>
+                            <strong className="text-white">{rep.partsTotal} zł</strong>
+                          </div>
+                          <div className="text-xs">
+                            <span className="text-gray-400 block">Robocizna:</span>
+                            <strong className="text-white">{rep.laborTotal} zł</strong>
+                          </div>
+                          <div className="text-sm pl-3 border-l border-white/10">
+                            <span className="text-[10px] uppercase tracking-wider text-brand-400 block font-bold">
+                              Razem:
+                            </span>
+                            <strong className="text-lg font-black text-emerald-400">
+                              {rep.totalCost} zł
+                            </strong>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ===================================================================== */}
+        {/* CATEGORY: MAGAZYN CZĘŚCI + SKANER FAKTUR + PRZEGLĄDARKA HURTOWNI      */}
+        {/* ===================================================================== */}
+        {activeTab === "magazyn" && (
+          <div className="space-y-6">
+            {/* Subtab Switcher: Local Warehouse vs Wholesale Supplier Browser */}
+            <div className="bg-dark-900 border border-white/10 rounded-3xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-black text-white">
+                  Magazyn Części i Przeglądarka Hurtowni (B2B)
+                </h2>
+                <p className="text-xs text-gray-400">
+                  Zarządzaj stanami warsztatu, skanuj faktury zakupowe oraz sprawdzaj ceny i zamawiaj części prosto z hurtowni.
+                </p>
+              </div>
+              <div className="flex bg-dark-950 p-1.5 rounded-2xl border border-white/10 gap-1.5 shrink-0">
+                <button
+                  onClick={() => setInventorySubTab("stany")}
+                  className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all ${
+                    inventorySubTab === "stany"
+                      ? "bg-brand-500 text-dark-950 shadow"
+                      : "text-gray-300 hover:text-white"
+                  }`}
+                >
+                  <Package className="w-3.5 h-3.5" />
+                  <span>Stany i faktury ({inventoryParts.length})</span>
+                </button>
+                <button
+                  onClick={() => setInventorySubTab("hurtownie")}
+                  className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all ${
+                    inventorySubTab === "hurtownie"
+                      ? "bg-brand-500 text-dark-950 shadow"
+                      : "text-gray-300 hover:text-white"
+                  }`}
+                >
+                  <Truck className="w-3.5 h-3.5" />
+                  <span>Przeglądarka hurtowni (API)</span>
+                </button>
+              </div>
+            </div>
+
+            {inventorySubTab === "hurtownie" && (
+              <SupplierPartsBrowser
+                initialQuery={supplierBrowserInitialQuery}
+                onOpenApiSettings={() => setActiveTab("ustawienia")}
+                onInventoryUpdated={async (msg) => {
+                  await loadAllData();
+                  showNotification(msg);
+                }}
+              />
+            )}
+
+            {inventorySubTab === "stany" && (
+              <>
+            {/* Header with Invoice Photo Scanner CTA */}
+            <div className="bg-dark-900 border border-brand-500/25 rounded-3xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-brand-400">
+                  Gospodarka Magazynowa & Auto-Import Faktur
+                </span>
+                <h2 className="text-2xl font-black text-white mt-0.5">
+                  Magazyn Części Zamiennych
+                </h2>
+                <p className="text-xs sm:text-sm text-gray-400 mt-1 max-w-2xl">
+                  Kontroluj stany magazynowe, wydawaj części na stanowiska i wczytuj dostawy prosto ze zdjęcia faktury zakupowej — nowe pozycje dodają się automatycznie, a istniejące zwiększają swój stan.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <button
+                  onClick={() => setShowInvoiceScannerModal(true)}
+                  className="bg-gradient-to-r from-brand-400 to-brand-500 hover:from-brand-300 hover:to-brand-400 text-dark-950 font-black text-xs sm:text-sm px-5 py-3.5 rounded-2xl flex items-center gap-2 shadow-[0_0_25px_rgba(245,158,11,0.3)] transition-all"
+                >
+                  <Camera className="w-4 h-4 stroke-[2.5]" />
+                  <span>Skanuj fakturę (Auto-import)</span>
+                </button>
+                <button
+                  onClick={openNewPartModal}
+                  className="bg-dark-800 hover:bg-dark-700 border border-white/15 text-white font-bold text-xs sm:text-sm px-4 py-3.5 rounded-2xl flex items-center gap-1.5 transition-all"
+                >
+                  <Plus className="w-4 h-4 text-brand-400" />
+                  <span>Dodaj część ręcznie</span>
+                </button>
+              </div>
+            </div>
+
+            {/* KPI Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-dark-900 border border-white/10 rounded-2xl p-4">
+                <span className="text-xs text-gray-400 block">Pozycji w magazynie</span>
+                <strong className="text-2xl font-black text-white mt-1 block">
+                  {inventoryParts.length} indeksów
+                </strong>
+              </div>
+              <div className="bg-dark-900 border border-white/10 rounded-2xl p-4">
+                <span className="text-xs text-gray-400 block">Wartość zakupu / sprzedaży</span>
+                <div className="mt-1 flex items-baseline gap-1.5 flex-wrap">
+                  <strong className="text-lg font-black text-brand-400">
+                    {Math.round(inventoryPurchaseValue).toLocaleString("pl-PL")} zł
+                  </strong>
+                  <span className="text-[11px] text-gray-500">/</span>
+                  <strong className="text-sm font-bold text-emerald-400">
+                    {Math.round(inventorySellValue).toLocaleString("pl-PL")} zł
+                  </strong>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setInventoryCategoryFilter(
+                    inventoryCategoryFilter === "low_stock" ? "all" : "low_stock"
+                  )
+                }
+                className={`text-left border rounded-2xl p-4 transition-all ${
+                  lowStockPartsCount > 0
+                    ? "bg-amber-500/10 border-amber-500/40 hover:border-amber-400"
+                    : "bg-dark-900 border-white/10"
+                }`}
+              >
+                <span className="text-xs text-amber-300 flex items-center gap-1 font-semibold">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>Niskie stany (do zamówienia)</span>
+                </span>
+                <strong className="text-2xl font-black text-amber-400 mt-1 block">
+                  {lowStockPartsCount} szt.
+                </strong>
+              </button>
+              <div className="bg-dark-900 border border-white/10 rounded-2xl p-4">
+                <span className="text-xs text-gray-400 block">Wczytane faktury zakupu</span>
+                <strong className="text-2xl font-black text-blue-300 mt-1 block">
+                  {inventoryInvoices.length} dok.
+                </strong>
+              </div>
+            </div>
+
+            {/* Search & Category Filter Pills */}
+            <div className="bg-dark-900 border border-white/10 rounded-3xl p-4 sm:p-5 space-y-3.5">
+              <div className="relative">
+                <Search className="w-4 h-4 text-gray-500 absolute left-4 top-3.5" />
+                <input
+                  type="text"
+                  value={inventorySearch}
+                  onChange={(e) => setInventorySearch(e.target.value)}
+                  placeholder="Szukaj części po nazwie, indeksie SKU, marce, dostawcy, regale lub numerze faktury..."
+                  className="w-full bg-dark-950 border border-white/15 focus:border-brand-500 rounded-2xl pl-11 pr-4 py-3 text-xs sm:text-sm text-white outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  onClick={() => setInventoryCategoryFilter("all")}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                    inventoryCategoryFilter === "all"
+                      ? "bg-brand-500 text-dark-950"
+                      : "bg-dark-800 text-gray-300 hover:bg-dark-700 border border-white/10"
+                  }`}
+                >
+                  Wszystkie ({inventoryParts.length})
+                </button>
+                <button
+                  onClick={() => setInventoryCategoryFilter("low_stock")}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                    inventoryCategoryFilter === "low_stock"
+                      ? "bg-amber-500 text-dark-950"
+                      : "bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 border border-amber-500/30"
+                  }`}
+                >
+                  ⚠️ Niski stan ({lowStockPartsCount})
+                </button>
+                {INVENTORY_CATEGORIES.map((cat) => {
+                  const cnt = inventoryParts.filter((p) => p.category === cat).length;
+                  if (cnt === 0) return null;
+                  return (
+                    <button
+                      key={cat}
+                      onClick={() => setInventoryCategoryFilter(cat)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                        inventoryCategoryFilter === cat
+                          ? "bg-brand-500 text-dark-950"
+                          : "bg-dark-800 text-gray-300 hover:bg-dark-700 border border-white/10"
+                      }`}
+                    >
+                      {cat} ({cnt})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Inventory Table */}
+            {filteredInventoryParts.length === 0 ? (
+              <div className="bg-dark-900 border border-dashed border-white/15 rounded-3xl p-12 text-center space-y-3">
+                <Package className="w-10 h-10 text-gray-600 mx-auto" />
+                <p className="text-sm text-gray-400">
+                  Brak części spełniających wybrane kryteria. Wgraj zdjęcie faktury lub dodaj część ręcznie.
+                </p>
+              </div>
+            ) : (
+              <div className="bg-dark-900 border border-white/10 rounded-3xl overflow-hidden shadow-xl">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                    <thead>
+                      <tr className="bg-dark-800/80 border-b border-white/10 text-[11px] uppercase text-gray-400">
+                        <th className="py-3.5 px-4">Część / Indeks SKU</th>
+                        <th className="py-3.5 px-3">Kategoria & Regał</th>
+                        <th className="py-3.5 px-3 text-center">Stan magazynowy</th>
+                        <th className="py-3.5 px-3 text-right">Zakup / Sprzedaż</th>
+                        <th className="py-3.5 px-3">Dostawca / Faktura</th>
+                        <th className="py-3.5 px-4 text-right">Akcje</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {filteredInventoryParts.map((part) => {
+                        const isOut = Number(part.quantity) <= 0;
+                        const isLow = Number(part.quantity) <= Number(part.minQuantity);
+                        return (
+                          <tr
+                            key={part.id}
+                            className="hover:bg-dark-800/40 transition-colors align-middle"
+                          >
+                            <td className="py-3.5 px-4">
+                              <div className="font-bold text-white">{part.name}</div>
+                              <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px]">
+                                {part.sku && (
+                                  <span className="font-mono bg-dark-950 border border-white/10 px-2 py-0.5 rounded text-brand-300">
+                                    {part.sku}
+                                  </span>
+                                )}
+                                {part.brand && (
+                                  <span className="text-gray-400 font-semibold">{part.brand}</span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-3 text-xs">
+                              <span className="inline-block bg-dark-950 border border-white/10 text-gray-200 px-2.5 py-0.5 rounded-lg font-semibold">
+                                {part.category}
+                              </span>
+                              {part.location && (
+                                <span className="block text-[11px] text-gray-400 mt-1">
+                                  📍 {part.location}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-3">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleAdjustPartQuantity(part.id, -1)}
+                                  className="w-7 h-7 rounded-lg bg-dark-800 hover:bg-red-500/20 text-gray-300 hover:text-red-300 border border-white/10 flex items-center justify-center transition-colors"
+                                  title="Wydaj 1 sztukę z magazynu"
+                                >
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <span
+                                  className={`min-w-[68px] text-center px-2.5 py-1 rounded-xl font-black text-xs border ${
+                                    isOut
+                                      ? "bg-red-500/20 text-red-300 border-red-500/40"
+                                      : isLow
+                                      ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                                      : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                                  }`}
+                                >
+                                  {part.quantity} {part.unit}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleAdjustPartQuantity(part.id, 1)}
+                                  className="w-7 h-7 rounded-lg bg-dark-800 hover:bg-emerald-500/20 text-gray-300 hover:text-emerald-300 border border-white/10 flex items-center justify-center transition-colors"
+                                  title="Przyjmij +1 sztukę na magazyn"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              {isLow && (
+                                <span className="block text-center text-[10px] text-amber-400 font-bold mt-1">
+                                  {isOut ? "Brak na stanie!" : `Min: ${part.minQuantity}`}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-3 text-right">
+                              <div className="text-xs text-gray-400">
+                                Zakup: <strong className="text-white">{part.purchasePrice} zł</strong>
+                              </div>
+                              <div className="text-xs font-black text-emerald-400 mt-0.5">
+                                Klient: {part.sellPrice} zł
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-3 text-xs text-gray-400">
+                              <div className="text-gray-200 font-medium">
+                                {part.supplier || "—"}
+                              </div>
+                              {part.invoiceNumber && (
+                                <div className="font-mono text-[11px] text-gray-500 mt-0.5">
+                                  {part.invoiceNumber}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  onClick={() => {
+                                    setSupplierBrowserInitialQuery(part.sku || part.name);
+                                    setInventorySubTab("hurtownie");
+                                  }}
+                                  className="p-2 rounded-xl bg-dark-800 hover:bg-emerald-500 text-emerald-400 hover:text-dark-950 transition-colors"
+                                  title="Sprawdź ceny i domów w hurtowniach (API)"
+                                >
+                                  <Truck className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={() => openEditPartModal(part)}
+                                  className="p-2 rounded-xl bg-dark-800 hover:bg-brand-500 text-gray-300 hover:text-dark-950 transition-colors"
+                                  title="Edytuj część"
+                                >
+                                  <Edit3 className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={() => handleDeletePart(part.id)}
+                                  className="p-2 rounded-xl bg-dark-800 hover:bg-red-500/20 text-gray-400 hover:text-red-400 transition-colors"
+                                  title="Usuń z magazynu"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Imported Invoices History */}
+            <div className="bg-dark-900 border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-black text-white text-base flex items-center gap-2">
+                  <FileText className="w-5 h-5 text-brand-400" />
+                  <span>Historia wczytanych faktur zakupowych ({inventoryInvoices.length})</span>
+                </h3>
+                <button
+                  onClick={() => setShowInvoiceScannerModal(true)}
+                  className="text-xs font-bold text-brand-400 hover:underline flex items-center gap-1"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>+ Skanuj kolejną fakturę</span>
+                </button>
+              </div>
+
+              {inventoryInvoices.length === 0 ? (
+                <p className="text-xs text-gray-500">
+                  Nie wczytano jeszcze żadnych faktur zakupowych. Kliknij „Skanuj fakturę (Auto-import)” powyżej.
+                </p>
+              ) : (
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {inventoryInvoices.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="bg-dark-950 border border-white/10 rounded-2xl p-4 space-y-1.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-brand-400">
+                          {inv.invoiceNumber || `Faktura #${inv.id}`}
+                        </span>
+                        <span className="text-[11px] text-gray-500">{inv.invoiceDate}</span>
+                      </div>
+                      <div className="font-bold text-white truncate">
+                        {inv.supplier || "Dostawca części"}
+                      </div>
+                      <div className="pt-1.5 border-t border-white/5 flex items-center justify-between text-[11px]">
+                        <span className="text-gray-400">Pozycji: {inv.itemsCount}</span>
+                        <strong className="text-emerald-400">
+                          {Number(inv.totalAmount).toLocaleString("pl-PL")} zł
+                        </strong>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* ===================================================================== */}
+        {/* CATEGORY 3: ASYSTENT WARSZTATOWY (EMBEDDED TECH CHAT + OCR)           */}
+        {/* ===================================================================== */}
+        {activeTab === "asystent" && (
+          <div className="space-y-5">
+            <div className="bg-dark-900 border border-brand-500/25 rounded-3xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-brand-400">
+                  Centrum Sterowania Głosem i Obrazem
+                </span>
+                <h2 className="text-2xl font-black text-white mt-0.5">
+                  Asystent Warsztatowy (Tech Chat)
+                </h2>
+                <p className="text-xs sm:text-sm text-gray-400 mt-1 max-w-2xl">
+                  Wydawaj polecenia głosowo lub tekstowo, aby blokować godziny w kalendarzu, wydłużać czas naprawy, dopisywać części do kart napraw oraz skanować zdjęcia liczników LCD.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-[11px]">
+                <span className="bg-dark-950 border border-white/10 px-3 py-1.5 rounded-xl text-gray-300 font-semibold">
+                  🎙️ Dyktowanie PL
+                </span>
+                <span className="bg-dark-950 border border-white/10 px-3 py-1.5 rounded-xl text-gray-300 font-semibold">
+                  📸 Skaner 7-seg LCD
+                </span>
+                <span className="bg-dark-950 border border-white/10 px-3 py-1.5 rounded-xl text-gray-300 font-semibold">
+                  🔒 Blokady i karty
+                </span>
+              </div>
+            </div>
+
+            <TechChatAssistant
+              embedded
+              userName={currentUser.ownerName}
+              selectedDate={selectedDate}
+              vehicles={vehicles}
+              onDataChanged={async (hint) => {
+                await loadAllData();
+                if (hint?.focusDate) setSelectedDate(hint.focusDate);
+                if (hint?.focusClientId) setSelectedClientId(hint.focusClientId);
+              }}
+            />
+          </div>
+        )}
+
+        {/* ===================================================================== */}
+        {/* CATEGORY 4: KLIENCI (KARTOTEKA & POJAZDY + MAILING PRZYPOMNIEŃ)       */}
         {/* ===================================================================== */}
         {activeTab === "klienci" && (
-          <div className="grid lg:grid-cols-12 gap-6">
+          <div className="space-y-6">
+            {/* Subtab switcher for Clients vs Mailing */}
+            <div className="bg-dark-900 border border-white/10 rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-black text-white">Klienci, Pojazdy i Mailing</h2>
+                <p className="text-xs text-gray-400">
+                  Zarządzaj kartoteką klientów, książkami serwisowymi VIN/olej/rozrząd oraz wysyłką przypomnień.
+                </p>
+              </div>
+              <div className="flex bg-dark-950 p-1.5 rounded-2xl border border-white/10 gap-1.5">
+                <button
+                  onClick={() => setClientsSubTab("kartoteka")}
+                  className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all ${
+                    clientsSubTab === "kartoteka"
+                      ? "bg-brand-500 text-dark-950 shadow"
+                      : "text-gray-300 hover:text-white"
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Kartoteka ({clients.length})</span>
+                </button>
+                <button
+                  onClick={() => setClientsSubTab("mailing")}
+                  className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all ${
+                    clientsSubTab === "mailing"
+                      ? "bg-brand-500 text-dark-950 shadow"
+                      : "text-gray-300 hover:text-white"
+                  }`}
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>Mailing & Przypomnienia</span>
+                  {dueRemindersCount > 0 && (
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded-full font-black ${
+                        clientsSubTab === "mailing"
+                          ? "bg-dark-950 text-brand-400"
+                          : "bg-amber-500/20 text-amber-300"
+                      }`}
+                    >
+                      {dueRemindersCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {clientsSubTab === "kartoteka" && (
+          <div className="grid xl:grid-cols-12 gap-6">
             {/* Left Sidebar: Clients & Vehicles List */}
-            <div className="lg:col-span-4 bg-dark-900 border border-white/10 rounded-3xl p-5 flex flex-col max-h-[82vh]">
+            <div className="xl:col-span-4 bg-dark-900 border border-white/10 rounded-3xl p-5 flex flex-col max-h-[78vh]">
               <div className="flex items-center justify-between gap-2 mb-4">
                 <h2 className="font-black text-white text-lg">Kartoteka Klientów</h2>
                 <button
@@ -1696,7 +3342,7 @@ export default function ZapleczeMichalaPage() {
             </div>
 
             {/* Right Main Panel: Selected Client Details, Vehicles (with Oil & Timing Belt) & Repair History */}
-            <div className="lg:col-span-8 space-y-6">
+            <div className="xl:col-span-8 space-y-6">
               {!activeClient ? (
                 <div className="bg-dark-900 border border-white/10 rounded-3xl p-12 text-center">
                   <Users className="w-10 h-10 text-gray-600 mx-auto mb-3" />
@@ -1989,13 +3635,11 @@ export default function ZapleczeMichalaPage() {
               )}
             </div>
           </div>
-        )}
+            )}
 
-        {/* ===================================================================== */}
-        {/* TAB 3: MAILING & PRZYPOMNIENIA SERWISOWE (OLEJ, ROZRZĄD, PRZEGLĄD)    */}
-        {/* ===================================================================== */}
-        {activeTab === "mailing" && (
-          <div className="space-y-8">
+            {/* SUBTAB 2: MAILING & PRZYPOMNIENIA SERWISOWE (OLEJ, ROZRZĄD, PRZEGLĄD) */}
+            {clientsSubTab === "mailing" && (
+          <div className="space-y-6">
             <div className="bg-dark-900 border border-white/10 rounded-3xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <span className="text-xs font-bold uppercase tracking-wider text-brand-400">
@@ -2251,10 +3895,12 @@ export default function ZapleczeMichalaPage() {
               )}
             </div>
           </div>
+            )}
+          </div>
         )}
 
         {/* ===================================================================== */}
-        {/* TAB 4: EDYTOR CENNIKA USŁUG I CZASÓW PRACY                            */}
+        {/* CATEGORY 5: EDYTOR CENNIKA USŁUG I CZASÓW PRACY                       */}
         {/* ===================================================================== */}
         {activeTab === "cennik" && (
           <div className="space-y-6">
@@ -2348,10 +3994,10 @@ export default function ZapleczeMichalaPage() {
         )}
 
         {/* ===================================================================== */}
-        {/* TAB 5: USTAWIENIA WARSZTATU, PIN ADMINA & KONFIGURACJA MARCINA        */}
+        {/* TAB 5: USTAWIENIA WARSZTATU, PIN ADMINA, WTYCZKI HURTOWNI & PRZEMEK   */}
         {/* ===================================================================== */}
         {activeTab === "ustawienia" && (
-          <form onSubmit={handleSaveSettings} className="max-w-3xl space-y-6">
+          <form onSubmit={handleSaveSettings} className="max-w-4xl space-y-6">
             <div className="bg-dark-900 border border-white/10 rounded-3xl p-6 sm:p-8 space-y-5">
               <h2 className="text-xl font-black text-white flex items-center gap-2">
                 <Settings className="w-5 h-5 text-brand-400" />
@@ -2459,15 +4105,659 @@ export default function ZapleczeMichalaPage() {
               </div>
             </div>
 
+            {/* WHOLESALE SUPPLIER API PLUGINS CONFIGURATION */}
+            <div className="bg-dark-900 border border-emerald-500/30 rounded-3xl p-6 sm:p-8 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 flex items-center justify-center shrink-0">
+                    <Plug className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-black text-white">
+                      Wtyczki API Hurtowni Motoryzacyjnych (B2B)
+                    </h3>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      Wpisz dane dostępowe API z Twoich kont B2B u dostawców części. Aktywne wtyczki zasilają na żywo{" "}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab("magazyn");
+                          setInventorySubTab("hurtownie");
+                        }}
+                        className="text-brand-400 font-bold hover:underline"
+                      >
+                        Przeglądarkę części w hurtowniach
+                      </button>{" "}
+                      oraz umożliwiają bezpośrednie zamawianie z aplikacji.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                {SUPPLIER_PLUGINS.map((plugin) => {
+                  const enabledKey = `supplier_${plugin.key}_enabled`;
+                  const isEnabled = settings[enabledKey] === "1";
+                  const testRes = supplierTestResults[plugin.key];
+
+                  return (
+                    <div
+                      key={plugin.key}
+                      className={`bg-dark-950 border rounded-2xl p-5 space-y-4 transition-all ${
+                        isEnabled ? "border-brand-500/35" : "border-white/10 opacity-80"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <label className="relative inline-flex items-center cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={isEnabled}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  [enabledKey]: e.target.checked ? "1" : "0",
+                                })
+                              }
+                              className="sr-only peer"
+                            />
+                            <div className="w-11 h-6 bg-dark-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500 border border-white/15"></div>
+                          </label>
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className="font-black text-white text-sm sm:text-base">
+                                {plugin.name}
+                              </h4>
+                              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-dark-800 text-gray-300 border border-white/10">
+                                {plugin.protocol}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-gray-400 mt-0.5">{plugin.howToGetKeys}</p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <a
+                            href={plugin.docsUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[11px] font-bold text-gray-400 hover:text-brand-400 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-dark-900 border border-white/10"
+                          >
+                            <span>Portal / Docs</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                          <button
+                            type="button"
+                            disabled={testingSupplierKey === plugin.key}
+                            onClick={() => handleTestSupplierConnection(plugin.key)}
+                            className="text-xs font-bold bg-dark-800 hover:bg-brand-500 text-brand-300 hover:text-dark-950 border border-brand-500/40 px-3.5 py-1.5 rounded-xl transition-all"
+                          >
+                            {testingSupplierKey === plugin.key
+                              ? "Testowanie..."
+                              : "Testuj połączenie"}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid sm:grid-cols-2 gap-3 pt-2 border-t border-white/5">
+                        {plugin.fields.map((f) => (
+                          <div key={f.settingKey}>
+                            <label className="block text-[11px] font-semibold text-gray-300 mb-1">
+                              {f.label}
+                            </label>
+                            {f.type === "select" ? (
+                              <select
+                                value={settings[f.settingKey] || f.options?.[0]?.value || ""}
+                                onChange={(e) =>
+                                  setSettings({ ...settings, [f.settingKey]: e.target.value })
+                                }
+                                className="w-full bg-dark-900 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                              >
+                                {f.options?.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                type={f.type}
+                                placeholder={f.placeholder}
+                                value={settings[f.settingKey] || ""}
+                                onChange={(e) =>
+                                  setSettings({ ...settings, [f.settingKey]: e.target.value })
+                                }
+                                className="w-full bg-dark-900 border border-white/15 focus:border-brand-500 rounded-xl px-3 py-2 text-xs text-white outline-none font-mono"
+                              />
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      {testRes && (
+                        <div
+                          className={`rounded-xl px-3.5 py-2.5 text-xs font-semibold border ${
+                            testRes.ok
+                              ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                              : "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                          }`}
+                        >
+                          {testRes.ok ? "✅ " : "ℹ️ "}
+                          {testRes.message}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
             <button
               type="submit"
               className="bg-brand-500 hover:bg-brand-400 text-dark-950 font-black px-8 py-4 rounded-2xl text-sm flex items-center gap-2 shadow-lg"
             >
               <Save className="w-4 h-4" />
-              <span>Zapisz wszystkie ustawienia</span>
+              <span>Zapisz wszystkie ustawienia i klucze API</span>
             </button>
           </form>
         )}
+
+        {/* ===================================================================== */}
+        {/* CATEGORY 6: DODAWANIE PRACOWNIKÓW & ZESPÓŁ WARSZTATU                  */}
+        {/* ===================================================================== */}
+        {activeTab === "pracownicy" && (
+          <div className="space-y-6">
+            <div className="bg-dark-900 border border-white/10 rounded-3xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-brand-400">
+                  Zarządzanie Kadrą i Dostępami PIN
+                </span>
+                <h2 className="text-2xl font-black text-white mt-0.5">
+                  Pracownicy Warsztatu Auto Ciosek
+                </h2>
+                <p className="text-xs sm:text-sm text-gray-400 mt-1 max-w-2xl">
+                  Dodawaj mechaników, wulkanizatorów i diagnostów, przypisuj ich do stanowisk roboczych oraz nadawaj indywidualne kody PIN do logowania na zapleczu.
+                </p>
+              </div>
+              <button
+                onClick={openNewEmployeeModal}
+                className="bg-brand-500 hover:bg-brand-400 text-dark-950 font-black text-xs sm:text-sm px-5 py-3.5 rounded-2xl flex items-center gap-2 shrink-0 shadow-lg transition-all"
+              >
+                <UserPlus className="w-4 h-4 stroke-[2.5]" />
+                <span>Dodaj pracownika</span>
+              </button>
+            </div>
+
+            {/* Team KPIs */}
+            <div className="grid sm:grid-cols-3 gap-4">
+              <div className="bg-dark-900 border border-white/10 rounded-2xl p-5">
+                <span className="text-xs text-gray-400 block">Liczba pracowników</span>
+                <strong className="text-2xl font-black text-white mt-1 block">
+                  {employees.length} osób
+                </strong>
+              </div>
+              <div className="bg-dark-900 border border-emerald-500/25 rounded-2xl p-5">
+                <span className="text-xs text-gray-400 block">Aktywne konta z PIN-em</span>
+                <strong className="text-2xl font-black text-emerald-400 mt-1 block">
+                  {employees.filter((e) => e.active === 1).length} aktywnych
+                </strong>
+              </div>
+              <div className="bg-dark-900 border border-brand-500/25 rounded-2xl p-5">
+                <span className="text-xs text-gray-400 block">Obsadzone stanowiska</span>
+                <strong className="text-2xl font-black text-brand-400 mt-1 block">
+                  {new Set(employees.filter((e) => e.active === 1).map((e) => e.assignedBay)).size} / 3 stanowiska
+                </strong>
+              </div>
+            </div>
+
+            {employees.length === 0 ? (
+              <div className="bg-dark-900 border border-dashed border-white/15 rounded-3xl p-12 text-center space-y-3">
+                <UserPlus className="w-10 h-10 text-gray-600 mx-auto" />
+                <p className="text-sm text-gray-400">
+                  Brak dodanych pracowników. Kliknij „Dodaj pracownika”, aby utworzyć pierwsze konto mechanika.
+                </p>
+              </div>
+            ) : (
+              <div className="grid md:grid-cols-2 gap-5">
+                {employees.map((emp) => {
+                  const bayObj = BAYS.find((b) => b.id === Number(emp.assignedBay));
+                  const pinVisible = visiblePinIds.includes(emp.id);
+                  return (
+                    <div
+                      key={emp.id}
+                      className={`bg-dark-900 border rounded-3xl p-5 sm:p-6 space-y-4 transition-all ${
+                        emp.active === 1
+                          ? "border-white/10 hover:border-brand-500/40"
+                          : "border-white/5 opacity-65"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3.5">
+                          <label
+                            className="relative group cursor-pointer shrink-0"
+                            title="Kliknij, aby wgrać lub zmienić zdjęcie pracownika"
+                          >
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) => handleQuickEmployeeAvatarUpload(emp, e)}
+                              className="hidden"
+                            />
+                            {emp.avatar ? (
+                              <img
+                                src={emp.avatar}
+                                alt={emp.name}
+                                className={`w-14 h-14 rounded-2xl object-cover border-2 transition-all ${
+                                  emp.active === 1
+                                    ? "border-brand-500/50 group-hover:border-brand-400"
+                                    : "border-white/10 grayscale"
+                                }`}
+                              />
+                            ) : (
+                              <div
+                                className={`w-14 h-14 rounded-2xl font-black text-sm flex items-center justify-center transition-all ${
+                                  emp.active === 1
+                                    ? "bg-brand-500/20 text-brand-400 border border-brand-500/40 group-hover:border-brand-400"
+                                    : "bg-dark-800 text-gray-500 border border-white/10"
+                                }`}
+                              >
+                                {getInitials(emp.name)}
+                              </div>
+                            )}
+                            <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-lg bg-brand-500 text-dark-950 flex items-center justify-center shadow-lg border-2 border-dark-900 group-hover:scale-110 transition-transform">
+                              <Camera className="w-3.5 h-3.5 stroke-[2.5]" />
+                            </span>
+                          </label>
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h3 className="font-black text-white text-base">{emp.name}</h3>
+                              <span
+                                className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                                  emp.active === 1
+                                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                                    : "bg-red-500/20 text-red-300 border border-red-500/30"
+                                }`}
+                              >
+                                {emp.active === 1 ? "Aktywny" : "Nieaktywny"}
+                              </span>
+                            </div>
+                            <p className="text-xs text-brand-400 font-semibold mt-0.5 flex items-center gap-1">
+                              <Briefcase className="w-3.5 h-3.5" />
+                              <span>{emp.role}</span>
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => openEditEmployeeModal(emp)}
+                            className="p-2 rounded-xl bg-dark-800 hover:bg-brand-500 text-gray-300 hover:text-dark-950 transition-colors"
+                            title="Edytuj pracownika"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteEmployee(emp.id)}
+                            className="p-2 rounded-xl bg-dark-800 hover:bg-red-500/20 text-gray-400 hover:text-red-400 transition-colors"
+                            title="Usuń pracownika"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {emp.specialty && (
+                        <div className="bg-dark-950/80 border border-white/5 rounded-2xl p-3 text-xs text-gray-300">
+                          <span className="text-[10px] font-bold uppercase text-gray-500 block mb-0.5">
+                            Specjalizacja:
+                          </span>
+                          {emp.specialty}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-2.5 text-xs">
+                        <div className="bg-dark-950 rounded-xl p-3 border border-white/5">
+                          <span className="text-[10px] text-gray-500 block">Przypisane stanowisko</span>
+                          <strong className="text-white">
+                            {bayObj ? bayObj.short : `Stanowisko #${emp.assignedBay}`}
+                          </strong>
+                        </div>
+                        <div className="bg-dark-950 rounded-xl p-3 border border-white/5 flex items-center justify-between gap-2">
+                          <div>
+                            <span className="text-[10px] text-gray-500 block">Kod PIN logowania</span>
+                            <strong className="font-mono text-brand-400 tracking-widest">
+                              {emp.pin ? (pinVisible ? emp.pin : "••••") : "Brak PIN"}
+                            </strong>
+                          </div>
+                          {emp.pin && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVisiblePinIds((prev) =>
+                                  prev.includes(emp.id)
+                                    ? prev.filter((id) => id !== emp.id)
+                                    : [...prev, emp.id]
+                                )
+                              }
+                              className="p-1.5 rounded-lg bg-dark-800 text-gray-400 hover:text-white"
+                              title={pinVisible ? "Ukryj PIN" : "Pokaż PIN"}
+                            >
+                              {pinVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div className="space-y-0.5 text-gray-400">
+                          {emp.phone && (
+                            <div className="flex items-center gap-1.5">
+                              <Phone className="w-3.5 h-3.5 text-brand-400" />
+                              <a href={`tel:${emp.phone}`} className="text-gray-200 hover:underline">
+                                {emp.phone}
+                              </a>
+                            </div>
+                          )}
+                          {emp.email && (
+                            <div className="flex items-center gap-1.5">
+                              <Mail className="w-3.5 h-3.5 text-gray-500" />
+                              <span>{emp.email}</span>
+                            </div>
+                          )}
+                          {emp.hiredAt && (
+                            <div className="text-[11px] text-gray-500">
+                              W zespole od: {emp.hiredAt}
+                            </div>
+                          )}
+                        </div>
+
+                        <button
+                          onClick={() => handleToggleEmployeeActive(emp)}
+                          className={`text-xs font-bold px-3.5 py-2 rounded-xl border transition-all ${
+                            emp.active === 1
+                              ? "bg-dark-800 hover:bg-red-500/20 text-gray-300 hover:text-red-300 border-white/10"
+                              : "bg-emerald-500/20 hover:bg-emerald-500 text-emerald-300 hover:text-dark-950 border-emerald-500/30"
+                          }`}
+                        >
+                          {emp.active === 1 ? "Zablokuj dostęp" : "Aktywuj dostęp"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ===================================================================== */}
+        {/* CATEGORY 7: PROFIL ADMINA (WŁAŚCICIEL, STATYSTYKI, BEZPIECZEŃSTWO)    */}
+        {/* ===================================================================== */}
+        {activeTab === "profil_admina" && (
+          <div className="space-y-6">
+            {/* Hero Profile Banner */}
+            <div className="bg-gradient-to-br from-dark-900 via-dark-900 to-brand-950/40 border border-brand-500/30 rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-2xl">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+                <div className="flex flex-col items-center gap-2 shrink-0">
+                  <label
+                    className="relative group cursor-pointer"
+                    title="Kliknij, aby wgrać zdjęcie właściciela"
+                  >
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleAdminAvatarUpload}
+                      className="hidden"
+                    />
+                    {settings.adminAvatar ? (
+                      <img
+                        src={settings.adminAvatar}
+                        alt={settings.ownerName || "Michał Ciosek"}
+                        className="w-24 h-24 rounded-3xl object-cover border-2 border-brand-400 shadow-[0_0_30px_rgba(245,158,11,0.3)] group-hover:brightness-90 transition-all"
+                      />
+                    ) : (
+                      <div className="w-24 h-24 rounded-3xl bg-gradient-to-br from-brand-400 to-brand-600 text-dark-950 font-black text-2xl flex items-center justify-center shadow-[0_0_30px_rgba(245,158,11,0.35)]">
+                        {getInitials(settings.ownerName || "Michał Ciosek")}
+                      </div>
+                    )}
+                    <span className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-xl bg-brand-500 text-dark-950 flex items-center justify-center shadow-lg border-2 border-dark-900 group-hover:scale-110 transition-transform">
+                      <Camera className="w-4 h-4 stroke-[2.5]" />
+                    </span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <label className="text-[11px] font-bold text-brand-400 hover:text-brand-300 cursor-pointer">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleAdminAvatarUpload}
+                        className="hidden"
+                      />
+                      {settings.adminAvatar ? "Zmień zdjęcie" : "Wgraj zdjęcie"}
+                    </label>
+                    {settings.adminAvatar && (
+                      <>
+                        <span className="text-gray-600">•</span>
+                        <button
+                          type="button"
+                          onClick={handleRemoveAdminAvatar}
+                          className="text-[11px] font-bold text-red-400 hover:text-red-300"
+                        >
+                          Usuń
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-2xl font-black text-white">
+                      {settings.ownerName || "Michał Ciosek"}
+                    </h2>
+                    <span className="inline-flex items-center gap-1 bg-brand-500/20 text-brand-300 border border-brand-500/40 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                      <BadgeCheck className="w-3.5 h-3.5" />
+                      <span>Administrator Główny</span>
+                    </span>
+                  </div>
+                  <p className="text-sm text-brand-400 font-semibold mt-0.5">
+                    {settings.adminTitle || "Właściciel & Główny Mechanik"}
+                  </p>
+                  <p className="text-xs text-gray-400 mt-1.5 max-w-xl">
+                    {settings.adminBio ||
+                      "Założyciel warsztatu Auto Ciosek. Nadzór nad mechaniką pojazdową, geometrią kół 3D i obsługą klienta."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 shrink-0">
+                <div className="bg-dark-950/90 border border-white/10 rounded-2xl px-4 py-3 text-xs">
+                  <span className="text-gray-400 block">Aktywna sesja:</span>
+                  <strong className="text-emerald-400 flex items-center gap-1.5 mt-0.5">
+                    <UserCheck className="w-4 h-4" />
+                    <span>
+                      {currentUser.ownerName} ({currentUser.userRoleTitle})
+                    </span>
+                  </strong>
+                </div>
+                <button
+                  onClick={handleAdminLogout}
+                  className="bg-red-500/15 hover:bg-red-500/30 border border-red-500/30 text-red-300 text-xs font-bold px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>Wyloguj z bieżącej sesji</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Workshop Summary Metrics */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-dark-900 border border-white/10 rounded-2xl p-4">
+                <span className="text-xs text-gray-400 block">Klienci w bazie</span>
+                <strong className="text-2xl font-black text-white mt-1 block">{clients.length}</strong>
+              </div>
+              <div className="bg-dark-900 border border-white/10 rounded-2xl p-4">
+                <span className="text-xs text-gray-400 block">Zarejestrowane auta</span>
+                <strong className="text-2xl font-black text-brand-400 mt-1 block">
+                  {vehicles.length}
+                </strong>
+              </div>
+              <div className="bg-dark-900 border border-white/10 rounded-2xl p-4">
+                <span className="text-xs text-gray-400 block">Karty napraw</span>
+                <strong className="text-2xl font-black text-emerald-400 mt-1 block">
+                  {repairs.length}
+                </strong>
+              </div>
+              <div className="bg-dark-900 border border-white/10 rounded-2xl p-4">
+                <span className="text-xs text-gray-400 block">Zespół warsztatu</span>
+                <strong className="text-2xl font-black text-blue-300 mt-1 block">
+                  {employees.length + 1} osób
+                </strong>
+              </div>
+            </div>
+
+            <div className="grid xl:grid-cols-12 gap-6">
+              {/* Left: Edit Admin Profile Info */}
+              <form
+                onSubmit={handleSaveSettings}
+                className="xl:col-span-7 bg-dark-900 border border-white/10 rounded-3xl p-6 space-y-4"
+              >
+                <h3 className="font-black text-white text-base flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-brand-400" />
+                  <span>Dane właściciela i profilu administratora</span>
+                </h3>
+
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                      Imię i nazwisko właściciela
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.ownerName || ""}
+                      onChange={(e) => setSettings({ ...settings, ownerName: e.target.value })}
+                      className="w-full bg-dark-950 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                      Stanowisko / Rola
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.adminTitle || ""}
+                      onChange={(e) => setSettings({ ...settings, adminTitle: e.target.value })}
+                      placeholder="np. Właściciel & Główny Mechanik"
+                      className="w-full bg-dark-950 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                      Służbowy e-mail administratora
+                    </label>
+                    <input
+                      type="email"
+                      value={settings.adminEmail || ""}
+                      onChange={(e) => setSettings({ ...settings, adminEmail: e.target.value })}
+                      placeholder="michal@autociosek.pl"
+                      className="w-full bg-dark-950 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                      Bezpośredni telefon kontaktowy
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.phone || ""}
+                      onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
+                      className="w-full bg-dark-950 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                      Opis / Bio właściciela
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={settings.adminBio || ""}
+                      onChange={(e) => setSettings({ ...settings, adminBio: e.target.value })}
+                      className="w-full bg-dark-950 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="bg-brand-500 hover:bg-brand-400 text-dark-950 font-black px-6 py-3 rounded-2xl text-xs sm:text-sm flex items-center gap-2 shadow-lg"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>Zapisz profil admina</span>
+                </button>
+              </form>
+
+              {/* Right: Dedicated Admin PIN Security Panel */}
+              <form
+                onSubmit={handleUpdateAdminPin}
+                className="xl:col-span-5 bg-dark-900 border border-brand-500/25 rounded-3xl p-6 space-y-4 flex flex-col justify-between"
+              >
+                <div className="space-y-4">
+                  <h3 className="font-black text-white text-base flex items-center gap-2">
+                    <Lock className="w-5 h-5 text-brand-400" />
+                    <span>Zmiana kodu PIN administratora</span>
+                  </h3>
+                  <p className="text-xs text-gray-400 leading-relaxed">
+                    Kod PIN administratora daje pełny dostęp do wszystkich kategorii panelu. Pracownicy logują się swoimi indywidualnymi PIN-ami ustawionymi w kategorii{" "}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("pracownicy")}
+                      className="text-brand-400 font-bold hover:underline"
+                    >
+                      Dodawanie pracowników
+                    </button>
+                    .
+                  </p>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                      Nowy kod PIN (min. 4 znaki)
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={newAdminPin}
+                      onChange={(e) => setNewAdminPin(e.target.value)}
+                      placeholder="••••"
+                      className="w-full bg-dark-950 border border-white/15 focus:border-brand-500 rounded-xl px-4 py-2.5 text-sm text-white tracking-widest font-bold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                      Powtórz nowy kod PIN
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={confirmAdminPin}
+                      onChange={(e) => setConfirmAdminPin(e.target.value)}
+                      placeholder="••••"
+                      className="w-full bg-dark-950 border border-white/15 focus:border-brand-500 rounded-xl px-4 py-2.5 text-sm text-white tracking-widest font-bold"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full bg-dark-800 hover:bg-brand-500 text-brand-400 hover:text-dark-950 border border-brand-500/40 font-black py-3 rounded-2xl text-xs sm:text-sm transition-all flex items-center justify-center gap-2"
+                >
+                  <Lock className="w-4 h-4" />
+                  <span>Zmień kod PIN administratora</span>
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+          </section>
+        </div>
       </main>
 
       {/* ======================================================================= */}
@@ -3157,14 +5447,26 @@ export default function ZapleczeMichalaPage() {
                   <label className="block text-xs font-semibold text-gray-300 mb-1">Samochód *</label>
                   <select
                     value={repairForm.vehicleId}
-                    onChange={(e) => setRepairForm({ ...repairForm, vehicleId: Number(e.target.value) })}
+                    onChange={(e) => {
+                      const nextId = Number(e.target.value);
+                      const v = vehicles.find((vh) => vh.id === nextId);
+                      setRepairForm({
+                        ...repairForm,
+                        vehicleId: nextId,
+                        mileage: v?.mileage || repairForm.mileage,
+                      });
+                    }}
                     className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
                   >
-                    {activeClientVehicles.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.make} {v.model} ({v.plate})
-                      </option>
-                    ))}
+                    {(activeTab === "naprawy" ? vehicles : activeClientVehicles).map((v) => {
+                      const owner = clients.find((c) => c.id === v.clientId);
+                      return (
+                        <option key={v.id} value={v.id}>
+                          {v.make} {v.model} ({v.plate})
+                          {activeTab === "naprawy" && owner ? ` – ${owner.name}` : ""}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
                 <div>
@@ -3221,6 +5523,35 @@ export default function ZapleczeMichalaPage() {
                     Pozycje kosztorysu (Części zamienne i Robocizna):
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      onChange={(e) => {
+                        const part = inventoryParts.find((p) => p.id === Number(e.target.value));
+                        if (part) {
+                          setRepairForm({
+                            ...repairForm,
+                            items: [
+                              ...repairForm.items,
+                              {
+                                id: String(Date.now()),
+                                type: "part",
+                                name: part.sku ? `${part.name} [${part.sku}]` : part.name,
+                                qty: 1,
+                                unitPrice: Number(part.sellPrice) || Number(part.purchasePrice) || 0,
+                              },
+                            ],
+                          });
+                          e.target.value = "";
+                        }
+                      }}
+                      className="bg-dark-800 border border-blue-500/40 rounded-xl px-2.5 py-1 text-xs text-blue-200"
+                    >
+                      <option value="">+ Pobierz część z magazynu...</option>
+                      {inventoryParts.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} (stan: {p.quantity} {p.unit} • {p.sellPrice} zł)
+                        </option>
+                      ))}
+                    </select>
                     <select
                       onChange={(e) => {
                         const srv = services.find((s) => s.id === Number(e.target.value));
@@ -3512,14 +5843,17 @@ export default function ZapleczeMichalaPage() {
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white text-gray-900 rounded-3xl max-w-3xl w-full p-8 space-y-6 shadow-2xl my-8">
             <div className="flex items-start justify-between border-b-2 border-gray-900 pb-5">
-              <div>
-                <h2 className="text-2xl font-black tracking-tight">AUTO CIOSEK – MICHAŁ CIOSEK</h2>
-                <p className="text-xs text-gray-600">
-                  Mechanika Pojazdowa • Wulkanizacja • Geometria Kół 3D
-                </p>
-                <p className="text-xs text-gray-600 mt-1">
-                  {settings.address} • Tel: {settings.phone}
-                </p>
+              <div className="flex items-center gap-4">
+                <AutoCiosekLogo variant="light" className="h-14 w-auto" />
+                <div className="pl-3 border-l border-gray-300">
+                  <p className="font-black text-sm text-gray-900">Michał Ciosek</p>
+                  <p className="text-xs text-gray-600">
+                    Mechanika Pojazdowa • Wulkanizacja • Geometria Kół 3D
+                  </p>
+                  <p className="text-xs text-gray-600 mt-0.5">
+                    {settings.address} • Tel: {settings.phone}
+                  </p>
+                </div>
               </div>
               <div className="text-right">
                 <span className="text-xs font-bold uppercase tracking-wider text-gray-500 block">
@@ -3531,11 +5865,16 @@ export default function ZapleczeMichalaPage() {
             </div>
 
             <div className="grid grid-cols-2 gap-6 bg-gray-100 p-4 rounded-2xl text-xs">
-              <div>
-                <strong className="uppercase text-gray-500 block mb-1">Klient:</strong>
-                <div className="font-bold text-sm">{activeClient?.name}</div>
-                <div>Tel: {activeClient?.phone}</div>
-              </div>
+              {(() => {
+                const c = clients.find((cl) => cl.id === printableRepair.clientId) || activeClient;
+                return (
+                  <div>
+                    <strong className="uppercase text-gray-500 block mb-1">Klient:</strong>
+                    <div className="font-bold text-sm">{c?.name}</div>
+                    <div>Tel: {c?.phone}</div>
+                  </div>
+                );
+              })()}
               {(() => {
                 const v = vehicles.find((vh) => vh.id === printableRepair.vehicleId);
                 return (
@@ -3627,6 +5966,752 @@ export default function ZapleczeMichalaPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* ======================================================================= */}
+      {/* MODAL 7: BLOCK HOURS IN CALENDAR                                        */}
+      {/* ======================================================================= */}
+      {showBlockModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-dark-900 border border-red-500/40 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h3 className="text-lg font-black text-white flex items-center gap-2">
+                <Lock className="w-5 h-5 text-red-400" />
+                <span>Zablokuj godziny w kalendarzu</span>
+              </h3>
+              <button
+                onClick={() => setShowBlockModal(false)}
+                className="text-gray-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-gray-400">
+              Zablokowane godziny znikną z wyboru dla klientów na stronie głównej i w czacie Przemka.
+            </p>
+            <form onSubmit={handleCreateScheduleBlock} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">Data *</label>
+                <input
+                  type="date"
+                  required
+                  value={blockForm.date}
+                  onChange={(e) => setBlockForm({ ...blockForm, date: e.target.value })}
+                  className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">
+                    Godzina OD *
+                  </label>
+                  <select
+                    value={blockForm.startTime}
+                    onChange={(e) => setBlockForm({ ...blockForm, startTime: e.target.value })}
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                  >
+                    {TIME_SLOTS.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">
+                    Godzina DO *
+                  </label>
+                  <select
+                    value={blockForm.endTime}
+                    onChange={(e) => setBlockForm({ ...blockForm, endTime: e.target.value })}
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                  >
+                    {[...TIME_SLOTS, "18:00", "18:30", "19:00"].map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">
+                  Zakres blokady
+                </label>
+                <select
+                  value={blockForm.bay}
+                  onChange={(e) => setBlockForm({ ...blockForm, bay: Number(e.target.value) })}
+                  className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                >
+                  <option value={0}>Cały warsztat (blokuje rezerwacje na wszystkich 3 stanowiskach)</option>
+                  {BAYS.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">
+                  Powód / notatka
+                </label>
+                <input
+                  type="text"
+                  value={blockForm.reason}
+                  onChange={(e) => setBlockForm({ ...blockForm, reason: e.target.value })}
+                  placeholder="np. Przerwa techniczna, wyjazd po części, urlop..."
+                  className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowBlockModal(false)}
+                  className="bg-dark-800 text-gray-300 font-bold text-xs px-4 py-2.5 rounded-xl"
+                >
+                  Anuluj
+                </button>
+                <button
+                  type="submit"
+                  className="bg-red-500 hover:bg-red-400 text-white font-black text-xs px-5 py-2.5 rounded-xl"
+                >
+                  Zablokuj termin
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================================= */}
+      {/* MODAL 8: CLIENT BOOKING HOURS & AVAILABILITY WINDOWS CONFIGURATOR       */}
+      {/* ======================================================================= */}
+      {showAvailabilityModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-dark-900 border border-brand-500/40 rounded-3xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h3 className="text-lg font-black text-white flex items-center gap-2">
+                <Clock className="w-5 h-5 text-brand-400" />
+                <span>Wyznacz godziny umawiania wizyt dla klientów</span>
+              </h3>
+              <button
+                onClick={() => setShowAvailabilityModal(false)}
+                className="text-gray-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-gray-400">
+              Określ w jakich dniach i przedziałach godzinowych klienci mogą samodzielnie rezerwować wizyty ze strony głównej oraz przez czat doradcy Przemka.
+            </p>
+            <form onSubmit={handleSaveScheduleConfig} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-brand-400 mb-2">
+                  Dni tygodnia otwarte do umawiania online:
+                </label>
+                <div className="grid grid-cols-7 gap-1.5">
+                  {[
+                    { id: 1, label: "Pn" },
+                    { id: 2, label: "Wt" },
+                    { id: 3, label: "Śr" },
+                    { id: 4, label: "Cz" },
+                    { id: 5, label: "Pt" },
+                    { id: 6, label: "Sb" },
+                    { id: 0, label: "Nd" },
+                  ].map((d) => {
+                    const active = scheduleConfig.bookingDays.includes(d.id);
+                    return (
+                      <button
+                        type="button"
+                        key={d.id}
+                        onClick={() => {
+                          const next = active
+                            ? scheduleConfig.bookingDays.filter((x) => x !== d.id)
+                            : [...scheduleConfig.bookingDays, d.id];
+                          setScheduleConfig({ ...scheduleConfig, bookingDays: next });
+                        }}
+                        className={`py-2.5 rounded-xl text-xs font-black border transition-all ${
+                          active
+                            ? "bg-brand-500 text-dark-950 border-brand-400"
+                            : "bg-dark-950 text-gray-400 border-white/10"
+                        }`}
+                      >
+                        {d.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">
+                    Pierwsze okienko (OD)
+                  </label>
+                  <select
+                    value={scheduleConfig.bookingStartTime}
+                    onChange={(e) =>
+                      setScheduleConfig({ ...scheduleConfig, bookingStartTime: e.target.value })
+                    }
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                  >
+                    {["07:00", "07:30", "08:00", "08:30", "09:00", "09:30", "10:00"].map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">
+                    Ostatnie okienko Pn–Pt (DO)
+                  </label>
+                  <select
+                    value={scheduleConfig.bookingEndTime}
+                    onChange={(e) =>
+                      setScheduleConfig({ ...scheduleConfig, bookingEndTime: e.target.value })
+                    }
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                  >
+                    {["14:00", "15:00", "15:30", "16:00", "16:30", "17:00", "17:30", "18:00"].map(
+                      (t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">
+                    Ostatnie okienko Sobota
+                  </label>
+                  <select
+                    value={scheduleConfig.bookingSaturdayEndTime}
+                    onChange={(e) =>
+                      setScheduleConfig({
+                        ...scheduleConfig,
+                        bookingSaturdayEndTime: e.target.value,
+                      })
+                    }
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                  >
+                    {["11:00", "12:00", "12:30", "13:00", "13:30", "14:00"].map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">
+                  Odstęp między okienkami w kalendarzu (co ile minut):
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[30, 45, 60].map((step) => (
+                    <button
+                      type="button"
+                      key={step}
+                      onClick={() =>
+                        setScheduleConfig({ ...scheduleConfig, bookingSlotStepMinutes: step })
+                      }
+                      className={`py-2.5 rounded-xl text-xs font-bold border ${
+                        scheduleConfig.bookingSlotStepMinutes === step
+                          ? "bg-brand-500/20 border-brand-500 text-brand-300"
+                          : "bg-dark-950 border-white/10 text-gray-400"
+                      }`}
+                    >
+                      Co {step} min
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAvailabilityModal(false)}
+                  className="bg-dark-800 text-gray-300 font-bold text-xs px-4 py-2.5 rounded-xl"
+                >
+                  Anuluj
+                </button>
+                <button
+                  type="submit"
+                  className="bg-brand-500 hover:bg-brand-400 text-dark-950 font-black text-xs px-6 py-2.5 rounded-xl"
+                >
+                  Zapisz godziny umawiania
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================================= */}
+      {/* MODAL 9: ADD / EDIT WORKSHOP EMPLOYEE                                   */}
+      {/* ======================================================================= */}
+      {showEmployeeModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-dark-900 border border-brand-500/40 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl my-8">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h3 className="text-lg font-black text-white flex items-center gap-2">
+                <UserPlus className="w-5 h-5 text-brand-400" />
+                <span>
+                  {editingEmployeeId
+                    ? "Edytuj dane pracownika"
+                    : "Dodaj nowego pracownika do zespołu"}
+                </span>
+              </h3>
+              <button
+                onClick={() => setShowEmployeeModal(false)}
+                className="text-gray-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEmployee} className="space-y-4">
+              {/* Employee Avatar Upload Picker */}
+              <div className="bg-dark-950 border border-white/10 rounded-2xl p-4 flex items-center gap-4">
+                <label className="relative group cursor-pointer shrink-0">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleEmployeeAvatarUpload}
+                    className="hidden"
+                  />
+                  {employeeForm.avatar ? (
+                    <img
+                      src={employeeForm.avatar}
+                      alt={employeeForm.name || "Pracownik"}
+                      className="w-16 h-16 rounded-2xl object-cover border-2 border-brand-400 shadow-lg"
+                    />
+                  ) : (
+                    <div className="w-16 h-16 rounded-2xl bg-brand-500/20 border border-brand-500/40 text-brand-400 font-black text-base flex items-center justify-center">
+                      {getInitials(employeeForm.name || "PR")}
+                    </div>
+                  )}
+                  <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-lg bg-brand-500 text-dark-950 flex items-center justify-center border-2 border-dark-950">
+                    <Camera className="w-3.5 h-3.5 stroke-[2.5]" />
+                  </span>
+                </label>
+                <div className="space-y-1.5 min-w-0">
+                  <span className="text-xs font-bold text-white block">
+                    Zdjęcie / awatar pracownika
+                  </span>
+                  <p className="text-[11px] text-gray-400">
+                    Zdjęcie zostanie automatycznie przycięte do kwadratu i zoptymalizowane.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <label className="bg-dark-800 hover:bg-brand-500 text-brand-300 hover:text-dark-950 border border-brand-500/40 text-[11px] font-bold px-3 py-1.5 rounded-xl cursor-pointer inline-flex items-center gap-1.5 transition-all">
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>{employeeForm.avatar ? "Zmień zdjęcie" : "Wgraj zdjęcie"}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleEmployeeAvatarUpload}
+                        className="hidden"
+                      />
+                    </label>
+                    {employeeForm.avatar && (
+                      <button
+                        type="button"
+                        onClick={() => setEmployeeForm({ ...employeeForm, avatar: "" })}
+                        className="bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 text-[11px] font-bold px-3 py-1.5 rounded-xl transition-all"
+                      >
+                        Usuń zdjęcie
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">
+                    Imię i nazwisko *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="np. Jan Kowalski"
+                    value={employeeForm.name}
+                    onChange={(e) => setEmployeeForm({ ...employeeForm, name: e.target.value })}
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">
+                    Stanowisko / Rola *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="np. Mechanik samochodowy"
+                    value={employeeForm.role}
+                    onChange={(e) => setEmployeeForm({ ...employeeForm, role: e.target.value })}
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">Telefon</label>
+                  <input
+                    type="text"
+                    placeholder="+48 600 000 000"
+                    value={employeeForm.phone}
+                    onChange={(e) => setEmployeeForm({ ...employeeForm, phone: e.target.value })}
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">E-mail</label>
+                  <input
+                    type="email"
+                    placeholder="pracownik@autociosek.pl"
+                    value={employeeForm.email}
+                    onChange={(e) => setEmployeeForm({ ...employeeForm, email: e.target.value })}
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">
+                  Specjalizacja i uprawnienia
+                </label>
+                <input
+                  type="text"
+                  placeholder="np. Rozrządy, hamulce, wulkanizacja, geometria 3D..."
+                  value={employeeForm.specialty}
+                  onChange={(e) => setEmployeeForm({ ...employeeForm, specialty: e.target.value })}
+                  className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">
+                    Główne stanowisko
+                  </label>
+                  <select
+                    value={employeeForm.assignedBay}
+                    onChange={(e) =>
+                      setEmployeeForm({ ...employeeForm, assignedBay: Number(e.target.value) })
+                    }
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                  >
+                    {BAYS.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.short}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-brand-400 mb-1">
+                    Kod PIN do zaplecza
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="np. 4444"
+                    value={employeeForm.pin}
+                    onChange={(e) => setEmployeeForm({ ...employeeForm, pin: e.target.value })}
+                    className="w-full bg-dark-950 border border-brand-500/40 rounded-xl px-3 py-2 text-xs text-brand-400 font-mono font-bold tracking-widest"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">
+                    Data zatrudnienia
+                  </label>
+                  <input
+                    type="date"
+                    value={employeeForm.hiredAt}
+                    onChange={(e) => setEmployeeForm({ ...employeeForm, hiredAt: e.target.value })}
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={employeeForm.active}
+                  onChange={(e) => setEmployeeForm({ ...employeeForm, active: e.target.checked })}
+                  className="rounded accent-brand-500"
+                />
+                <span>Konto aktywne (pracownik może logować się swoim kodem PIN)</span>
+              </label>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setShowEmployeeModal(false)}
+                  className="bg-dark-800 text-gray-300 font-bold text-xs px-4 py-2.5 rounded-xl"
+                >
+                  Anuluj
+                </button>
+                <button
+                  type="submit"
+                  className="bg-brand-500 hover:bg-brand-400 text-dark-950 font-black text-xs px-6 py-2.5 rounded-xl shadow-lg"
+                >
+                  {editingEmployeeId ? "Zapisz zmiany" : "Dodaj pracownika"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================================= */}
+      {/* MODAL 10: ADD / EDIT INVENTORY PART                                     */}
+      {/* ======================================================================= */}
+      {showPartModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-dark-900 border border-brand-500/40 rounded-3xl max-w-xl w-full p-6 space-y-4 shadow-2xl my-8">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h3 className="text-lg font-black text-white flex items-center gap-2">
+                <Package className="w-5 h-5 text-brand-400" />
+                <span>
+                  {editingPartId ? "Edytuj część w magazynie" : "Dodaj nową część do magazynu"}
+                </span>
+              </h3>
+              <button
+                onClick={() => setShowPartModal(false)}
+                className="text-gray-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePart} className="space-y-4">
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">
+                    Nazwa części / materiału *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="np. Filtr oleju Mann-Filter HU 7020 z"
+                    value={partForm.name}
+                    onChange={(e) => setPartForm({ ...partForm, name: e.target.value })}
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">
+                    Indeks / SKU
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="np. HU 7020 z"
+                    value={partForm.sku}
+                    onChange={(e) => setPartForm({ ...partForm, sku: e.target.value })}
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">Marka</label>
+                  <input
+                    type="text"
+                    placeholder="np. Mann-Filter"
+                    value={partForm.brand}
+                    onChange={(e) => setPartForm({ ...partForm, brand: e.target.value })}
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">Kategoria</label>
+                  <select
+                    value={partForm.category}
+                    onChange={(e) => setPartForm({ ...partForm, category: e.target.value })}
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                  >
+                    {INVENTORY_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">
+                    Lokalizacja / Regał
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="np. Regał A-2"
+                    value={partForm.location}
+                    onChange={(e) => setPartForm({ ...partForm, location: e.target.value })}
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">Ilość</label>
+                  <input
+                    type="number"
+                    step="any"
+                    min={0}
+                    value={partForm.quantity}
+                    onChange={(e) =>
+                      setPartForm({ ...partForm, quantity: Number(e.target.value) || 0 })
+                    }
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">Jednostka</label>
+                  <select
+                    value={partForm.unit}
+                    onChange={(e) => setPartForm({ ...partForm, unit: e.target.value })}
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-2.5 py-2 text-xs text-white"
+                  >
+                    <option value="szt.">szt.</option>
+                    <option value="kpl.">kpl.</option>
+                    <option value="op.">op.</option>
+                    <option value="l">l</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">Stan min.</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={partForm.minQuantity}
+                    onChange={(e) =>
+                      setPartForm({ ...partForm, minQuantity: Number(e.target.value) || 0 })
+                    }
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-amber-300 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-brand-400 mb-1">
+                    Zakup (zł)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={partForm.purchasePrice}
+                    onChange={(e) => {
+                      const p = Number(e.target.value) || 0;
+                      setPartForm({
+                        ...partForm,
+                        purchasePrice: p,
+                        sellPrice: partForm.sellPrice > 0 ? partForm.sellPrice : Math.round(p * 1.3),
+                      });
+                    }}
+                    className="w-full bg-dark-950 border border-brand-500/40 rounded-xl px-3 py-2 text-xs text-brand-400 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-emerald-400 mb-1">
+                    Sprzedaż (zł)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={partForm.sellPrice}
+                    onChange={(e) =>
+                      setPartForm({ ...partForm, sellPrice: Number(e.target.value) || 0 })
+                    }
+                    className="w-full bg-dark-950 border border-emerald-500/40 rounded-xl px-3 py-2 text-xs text-emerald-400 font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">Dostawca</label>
+                  <input
+                    type="text"
+                    placeholder="np. Inter Cars S.A."
+                    value={partForm.supplier}
+                    onChange={(e) => setPartForm({ ...partForm, supplier: e.target.value })}
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1">
+                    Numer faktury zakupu
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="np. FV/2026/12/001"
+                    value={partForm.invoiceNumber}
+                    onChange={(e) => setPartForm({ ...partForm, invoiceNumber: e.target.value })}
+                    className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">
+                  Uwagi / zastosowanie w autach
+                </label>
+                <input
+                  type="text"
+                  placeholder="np. Pasuje do VW Passat B8, Audi A4 B9 2.0 TDI..."
+                  value={partForm.notes}
+                  onChange={(e) => setPartForm({ ...partForm, notes: e.target.value })}
+                  className="w-full bg-dark-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setShowPartModal(false)}
+                  className="bg-dark-800 text-gray-300 font-bold text-xs px-4 py-2.5 rounded-xl"
+                >
+                  Anuluj
+                </button>
+                <button
+                  type="submit"
+                  className="bg-brand-500 hover:bg-brand-400 text-dark-950 font-black text-xs px-6 py-2.5 rounded-xl shadow-lg"
+                >
+                  {editingPartId ? "Zapisz zmiany" : "Dodaj do magazynu"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* INVOICE PHOTO SCANNER MODAL */}
+      {showInvoiceScannerModal && (
+        <InvoiceScannerModal
+          onClose={() => setShowInvoiceScannerModal(false)}
+          onImported={async ({ addedCount, updatedCount }) => {
+            setShowInvoiceScannerModal(false);
+            await loadAllData();
+            showNotification(
+              `Zaimportowano fakturę do magazynu! Nowych pozycji: ${addedCount}, zaktualizowanych stanów: ${updatedCount}.`
+            );
+          }}
+        />
+      )}
+
+      {/* FLOATING TECH CHAT QUICK ACCESS (HIDDEN WHEN VIEWING FULL ASYSTENT TAB) */}
+      {activeTab !== "asystent" && (
+        <TechChatAssistant
+          userName={currentUser.ownerName}
+          selectedDate={selectedDate}
+          vehicles={vehicles}
+          isOpen={techChatOpen}
+          onToggle={setTechChatOpen}
+          onDataChanged={async (hint) => {
+            await loadAllData();
+            if (hint?.focusDate) setSelectedDate(hint.focusDate);
+            if (hint?.focusClientId) setSelectedClientId(hint.focusClientId);
+          }}
+        />
       )}
     </div>
   );

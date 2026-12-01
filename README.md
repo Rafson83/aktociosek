@@ -29,21 +29,30 @@ Nowoczesna aplikacja webowa oraz mobilna **PWA (Progressive Web App)** stworzona
   - Zapis **daty wymiany rozrządu** oraz **stanu licznika przy wymianie rozrządu**.
   - Podgląd wszystkich swoich faktur/kosztorysów i historii napraw wykonanych w warsztacie.
 
-### 4. Panel Administracyjny Michała Cioska (`/zaplecze`)
-Zabezpieczony logowaniem na kod PIN administratora (domyślnie: `1234`).
-- **Terminarz i Przepływ Pracy**: Podział na 3 stanowiska (*Mechanika #1*, *Wulkanizacja #2*, *Geometria 3D #3*), paski obłożenia roboczogodzin, możliwość przypisywania wielu usług do jednego okienka czasowego z **indywidualnie edytowalnym czasem każdej usługi (w minutach)** oraz automatycznym wyliczaniem godziny zakończenia i dziennego obrotu.
-- **Kartoteka Klientów, Pojazdów i Kosztorysów**: Wyszukiwarka po nazwisku, nr rejestracyjnym lub numerze VIN, podgląd książki serwisowej (olej/rozrząd), tworzenie szczegółowych kosztorysów z podziałem na **Części zamienne** i **Robociznę** oraz **generator Karty Naprawy / Kosztorysu do druku / PDF**.
-- **Mailing & Przypomnienia Serwisowe**: Automatyczne filtrowanie aut wymagających wymiany oleju, kontroli rozrządu lub przeglądu okresowego oraz masowa wysyłka spersonalizowanych przypomnień e-mail (automatycznie podstawiających imię klienta, auto, VIN, datę i przebieg wymiany oleju/rozrządu).
-- **Edytor Cennika Usług**: Edycja nazw, opisów, widełek cenowych (`Od – Do`) oraz domyślnych czasów trwania usług na żywo.
+### 4. Dwukolumnowy Panel Zaplecza Warsztatu (`/zaplecze`)
+Zabezpieczony logowaniem na kod PIN administratora (domyślnie: `1234`) lub indywidualne kody PIN pracowników (np. `2222`, `3333`).
+Menu w **układzie 2-kolumnowym** (lewe pogrupowane menu kategorii + prawa kolumna szczegółów, a na telefonach wysuwane menu z prawej strony):
+- **Kalendarz**: Podział na 3 stanowiska (*Mechanika #1*, *Wulkanizacja #2*, *Geometria 3D #3*), wyznaczanie godzin i dni otwartych do umawiania wizyt online, **blokowanie wybranych godzin** dla całego warsztatu lub konkretnego stanowiska (synchronizowane na żywo ze stroną główną i Przemkiem), paski obłożenia oraz edycja czasów usług.
+- **Naprawy**: Centralny rejestr kart napraw i kosztorysów dla wszystkich pojazdów z KPI, wyszukiwarką, wydrukiem PDF oraz pobieraniem części prosto z magazynu.
+- **Magazyn części & Przeglądarka hurtowni (B2B)**:
+  - Stany magazynowe z alertami niskiego stanu, szybkim ruchem `-1` / `+1` oraz historią faktur.
+  - **Skaner zdjęć faktur zakupowych (OCR + Gemini Vision)** — automatyczne odczytywanie pozycji, SKU, ilości i cen ze zdjęcia faktury (lub wklejonego tekstu) oraz inteligentny import do bazy (doliczanie ilości do istniejących części).
+  - **Przeglądarka części w hurtowniach (API)** — równoległe wyszukiwanie i porównywanie cen oraz czasu dowozu w hurtowniach (*Inter Cars IC API*, *Auto Partner*, *Hart*, *Gordon*, *Moto-Profil*), koszyk B2B i przyjmowanie dostawy na stan magazynu jednym kliknięciem.
+- **Asystent warsztatowy (Tech Chat)**: Edycja kalendarza, blokowanie godzin, słowna/głosowa (PL) edycja kart napraw oraz **7-segmentowy skaner zdjęć liczników LCD** (lokalny OCR `tesseract.js` + detekcja okienka wyświetlacza) do aktualizacji przebiegów.
+- **Klienci (Kartoteka + Mailing)**: Wyszukiwarka po nazwisku/rejestracji/VIN, elektroniczna książka serwisowa (olej/rozrząd), kosztorysy PDF oraz centrum masowego mailingu przypomnień.
+- **Cennik usług**: Edycja nazw, opisów, widełek cenowych (`Od – Do`) oraz domyślnych czasów trwania usług na żywo.
+- **Dodawanie pracowników & Profil admina**: Zarządzanie zespołem, rolami, stanowiskami, indywidualnymi kodami PIN, zmianą PIN-u administratora oraz **wgrywaniem zdjęć awatarów** (z automatycznym kadrowaniem do kwadratu) dla właściciela i pracowników.
+- **Ustawienia**: Dane warsztatu, konfiguracja Doradcy Przemka (klucz Gemini API) oraz **konfiguracja wtyczek API popularnych hurtowni motoryzacyjnych** (z testowaniem połączenia i trybem *Sandbox / Produkcja*).
 
 ---
 
 ## 🛠️ Stos Technologiczny
 
 - **Framework**: Next.js 14 (App Router, TypeScript)
-- **Stylizacja**: Tailwind CSS + Lucide Icons
+- **Stylizacja**: Tailwind CSS + Lucide Icons + skalowalne logo wektorowe SVG (`AutoCiosekLogo`)
 - **Baza Danych**: Wbudowany SQLite (`node:sqlite` w trybie WAL – plik `data/autociosek.sqlite`)
-- **PWA**: Web App Manifest + Service Worker
+- **OCR / AI**: `tesseract.js` (lokalne modele w `public/tessdata/` – liczniki LCD i faktury) + opcjonalny Google Gemini 2.5 Flash API + Web Speech API (dyktowanie PL)
+- **PWA**: Web App Manifest + Service Worker + ikony PNG
 
 Szczegółowy opis architektury, tabel SQLite oraz endpointów API znajduje się w pliku **[DOKUMENTACJA_TECHNICZNA.md](./DOKUMENTACJA_TECHNICZNA.md)**.
 
@@ -80,4 +89,5 @@ npm run start
 | :--- | :--- | :--- |
 | **Strona Główna Warsztatu** | `http://localhost:3000` | Ogólnodostępna |
 | **Strefa Klienta (Moje Auto)** | `http://localhost:3000/konto` | Telefon: `604 231 890` (lub przycisk *Szybkie logowanie demo*), PIN: **`1234`** |
-| **Panel Administracyjny Michała** | `http://localhost:3000/zaplecze` | Kod PIN administratora: **`1234`** |
+| **Panel Zaplecza (Administrator)** | `http://localhost:3000/zaplecze` | Kod PIN administratora: **`1234`** |
+| **Panel Zaplecza (Pracownicy demo)** | `http://localhost:3000/zaplecze` | Przykładowe PIN-y pracowników: **`2222`** (Krzysztof Nowak), **`3333`** (Damian Kowalczyk) |

@@ -74,8 +74,39 @@ export default function MarcinAssistant({
   const [bookVehicle, setBookVehicle] = useState("");
   const [bookDate, setBookDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [bookTime, setBookTime] = useState("10:00");
+  const [chatAvailableSlots, setChatAvailableSlots] = useState<
+    { time: string; available: boolean; reason?: string }[]
+  >([]);
   const [bookSuccess, setBookSuccess] = useState(false);
   const [bookSubmitting, setBookSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!quickBookService) return;
+    const bay =
+      quickBookService.category === "Geometria Kół"
+        ? 3
+        : quickBookService.category === "Wulkanizacja"
+        ? 2
+        : 1;
+    fetch(
+      `/api/schedule?date=${bookDate}&bay=${bay}&duration=${quickBookService.durationMinutes || 60}`
+    )
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.slots)) {
+          setChatAvailableSlots(d.slots);
+          const firstOpen = d.slots.find((s: any) => s.available);
+          if (firstOpen) {
+            setBookTime((prev) =>
+              d.slots.some((s: any) => s.time === prev && s.available) ? prev : firstOpen.time
+            );
+          } else {
+            setBookTime("");
+          }
+        }
+      })
+      .catch(() => {});
+  }, [quickBookService, bookDate]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -468,23 +499,31 @@ export default function MarcinAssistant({
                         className="bg-[#faf8f5] border border-gray-300 rounded-xl px-3 py-2 text-xs text-[#181c24] focus:border-[#c8963e] outline-none"
                       />
                       <select
+                        required
                         value={bookTime}
                         onChange={(e) => setBookTime(e.target.value)}
-                        className="bg-[#faf8f5] border border-gray-300 rounded-xl px-3 py-2 text-xs text-[#181c24] focus:border-[#c8963e] outline-none"
+                        className="bg-[#faf8f5] border border-gray-300 rounded-xl px-3 py-2 text-xs text-[#181c24] focus:border-[#c8963e] outline-none font-bold"
                       >
-                        <option value="08:00">08:00</option>
-                        <option value="09:00">09:00</option>
-                        <option value="10:00">10:00</option>
-                        <option value="11:30">11:30</option>
-                        <option value="13:00">13:00</option>
-                        <option value="14:30">14:30</option>
-                        <option value="16:00">16:00</option>
+                        {chatAvailableSlots.filter((s) => s.available).length === 0 ? (
+                          <option value="">Brak wolnych godzin</option>
+                        ) : (
+                          chatAvailableSlots.map((slot) => (
+                            <option
+                              key={slot.time}
+                              value={slot.time}
+                              disabled={!slot.available}
+                            >
+                              {slot.time}
+                              {!slot.available ? ` (${slot.reason || "zajęte"})` : ""}
+                            </option>
+                          ))
+                        )}
                       </select>
                     </div>
                     <button
                       type="submit"
-                      disabled={bookSubmitting}
-                      className="w-full bg-gradient-to-r from-[#c8963e] to-[#b86c1c] hover:from-[#b86c1c] hover:to-[#945118] text-white font-bold text-xs py-2.5 rounded-xl transition-all shadow"
+                      disabled={bookSubmitting || !bookTime}
+                      className="w-full bg-gradient-to-r from-[#c8963e] to-[#b86c1c] hover:from-[#b86c1c] hover:to-[#945118] disabled:opacity-45 text-white font-bold text-xs py-2.5 rounded-xl transition-all shadow"
                     >
                       {bookSubmitting ? "Zapisywanie..." : "Potwierdź rezerwację w terminarzu"}
                     </button>

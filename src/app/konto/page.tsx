@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import AutoCiosekLogo from "@/components/AutoCiosekLogo";
 import {
   User,
   Car,
@@ -368,17 +369,16 @@ export default function KontoKlientaPage() {
       <header className="bg-white border-b border-[#e5dccb] sticky top-0 z-30 shadow-sm">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between gap-4">
           <Link href="/" className="flex items-center gap-3.5 group">
-            <img
-              src="/logo.svg"
-              alt="Logo Auto Ciosek"
-              className="w-12 h-12 rounded-2xl shadow-md group-hover:scale-105 transition-transform"
+            <AutoCiosekLogo
+              variant="light"
+              className="h-12 sm:h-14 w-auto group-hover:scale-[1.02] transition-transform"
             />
-            <div>
-              <h1 className="font-black text-[#181c24] text-base sm:text-xl tracking-tight">
-                AUTO <span className="text-[#c8963e]">CIOSEK</span> • STREFA KLIENTA
+            <div className="hidden md:block pl-3 border-l border-[#e5dccb]">
+              <h1 className="font-black text-[#181c24] text-sm lg:text-base tracking-tight">
+                STREFA KLIENTA
               </h1>
-              <p className="text-xs text-gray-500">
-                Twoje Samochody • Elektroniczna Książka Serwisowa (VIN, Olej, Rozrząd) • Historia Napraw
+              <p className="text-[11px] text-gray-500">
+                Twoje Samochody • Książka Serwisowa (VIN, Olej, Rozrząd)
               </p>
             </div>
           </Link>

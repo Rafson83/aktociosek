@@ -12,8 +12,8 @@ export const metadata: Metadata = {
     title: "Auto Ciosek",
   },
   icons: {
-    icon: "/icon-192.svg",
-    apple: "/icon-192.svg",
+    icon: "/icon-192.png",
+    apple: "/icon-192.png",
   },
 };
 
